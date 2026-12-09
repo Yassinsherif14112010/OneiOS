@@ -86,7 +86,7 @@ const NONE: &[&str] = &[];
 //     here. Marks as in docs/s25.md: [F] read from the source named, [I] inferred, [U] unknown until a phone shows it.
 // Match strings: the model prefixes and codenames are the phone gates' (scripts/port/verify-host.sh, docs/a56-oneos-fork.md);
 // a SoC or platform match alone means "this SoC's entry" (the S24 and S24+ on SM8650 get the S24 Ultra's: pen=auto finds no pen there).
-static TABLE: [HostDevice; 11] = [
+static TABLE: [HostDevice; 12] = [
     // The home device. [F] SM-S928*, e3q, SM8650 (verify-host.sh, the OneOS fork's gate); platform pineapple [F] (the
     // stock device tree, qcom/pineapple-v2.dts, docs/hardware.md). Defaults: pen=auto, encoder=auto (below).
     // The model prefix takes every S24 Ultra model number (docs/hardware.md 7h, "The S24 Ultra's models"; the record
@@ -565,6 +565,34 @@ static TABLE: [HostDevice; 11] = [
     // pen (the S23 has no S Pen), a backlight cap, the corner radius, encoder=auto's codec path, the Bluetooth
     // HAL and the touch/thermal node names. Flagship Snapdragon Galaxy S-series defaults: session-mode=takeover
     // (takeover: true), ONEIOS_CPU_FAST_FIRST=1 (X3 prime first), and ONEIOS_CPU_PIN_CORE_CTL=1 (Qualcomm core_ctl).
+    HostDevice {
+        name: "galaxy-a07",
+        label: "Galaxy A07 (SM-A075, MT6789)",
+        models: &["SM-A075"],
+        devices: &["a07"],
+        socs: &["MT6789"],
+        platforms: &["mt6789"],
+        config: &[
+            "gpu=2d",
+            "panel-fallback=720x1600@60",
+            "width=720",
+            "height=1600",
+            "scale=2",
+            "hz=60",
+            "return-graceful-ms=4000",
+            "astc=0",
+            "hw-backend-haptics=treble",
+            "hw-backend-fallback=1",
+            "ram-gpu-reserve=0",
+            "ram-tasks=150",
+            "ram-tasks-awake=80",
+            "ram-task-cost=2M",
+            "ram-session-reserve=384M",
+            "sensors-hz=20",
+        ],
+        env: NONE,
+        takeover: false,
+    },
     HostDevice {
         name: "galaxy-s23",
         label: "Galaxy S23 (SM-S911, SM8550)",

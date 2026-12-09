@@ -1,0 +1,40 @@
+[host]
+name = "galaxy-a07"
+label = "Galaxy A07 (SM-A075, MT6789)"
+models = ["SM-A075"]
+devices = ["a07"]
+socs = ["MT6789"]
+platforms = ["mt6789"]
+takeover = false
+
+[cpu]
+topology = "mt6789-8core-2p6e"
+nvcpu_default = 8
+isa = "armv8.2"
+pac = false
+
+[memory]
+mem_total_kb = 3706424
+ram = "1536M"
+ram_gpu_reserve = 0
+ram_tasks = 150
+ram_tasks_awake = 80
+ram_task_cost = "2M"
+ram_session_reserve = "384M"
+
+[gpu]
+chip_name = "Mali-G57 MC2"
+dri_device = "/dev/dri/card0"
+backend = "2d"
+astc = 0
+
+[panel]
+native_resolution = "720x1600"
+refresh_hz = 60
+density_dpi = 300
+scale = 2
+fallback = "720x1600@60"
+
+[haptics]
+hw_backend_haptics = "treble"
+hw_backend_fallback = 1
