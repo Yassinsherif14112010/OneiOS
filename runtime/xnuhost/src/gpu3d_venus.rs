@@ -1,30 +1,37 @@
 // SPDX-License-Identifier: MIT
-//! virtio-gpu 3D Venus (Vulkan) host renderer scaffold for Mali-G57 MC2 (Galaxy A07, MT6789; docs/a07-gpu.md).
+//! virtio-gpu 3D Venus (Vulkan) host renderer for Mali-G57 MC2 (Galaxy A07, MT6789; docs/a07-gpu.md).
 //!
 //! Exposes `CAPSET_VENUS` (id 4, VirtIO GPU Venus protocol 1.0) behind the shared [`crate::gpu3d::Gpu3d`] trait.
 //! Keeps the S24 Ultra (`drm2kgsl`) and Galaxy A56 (`gpu3d_amdgpu`) paths completely untouched.
 //!
-//! Phase 1 (this module):
-//! - Capset advertisement (`virgl_renderer_capset_venus` wire layout, 64 bytes).
-//! - Context lifecycle (`ctx_create`, `ctx_destroy`), guest/host blob tracking via `/dev/udmabuf`,
-//!   host-pool shmem carving, and per-ring fence retirement.
-//! - Dynamic `libvulkan.so` physical-device probe (no build-time Vulkan SDK link dependency).
-//!
-//! Phase 2 will link `virglrenderer` (`-Dvenus=true`) or dispatch Venus ring commands directly into
-//! Android's `/vendor/lib64/hw/vulkan.mali.so` ICD.
+//! When built with `external/virglrenderer` (`venus_sys::AVAILABLE == true`), dispatches directly into
+//! Droid-VM's in-process Venus renderer (`vkr_renderer_*` -> Android's `/vendor/lib64/hw/vulkan.mali.so`)
+//! with zero-copy `/dev/udmabuf` DMA-BUF import (`vkr_renderer_import_resource`).
 
 use crate::gpu3d::{
     self, Chunk, Entry, Errno, Gpu3d, LogFn, Retire, BLOB_GUEST, BLOB_HOST3D, BLOB_HOST3D_GUEST,
     CAPSET_VENUS, MAP_CACHE_CACHED,
 };
 use std::collections::{HashMap, HashSet};
-use std::os::fd::RawFd;
-use std::sync::{Arc, Mutex};
+use std::os::fd::{AsRawFd, RawFd};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Venus wire protocol version advertised in `virgl_renderer_capset_venus`.
 pub const VENUS_WIRE_FORMAT_VERSION: u32 = 1;
 /// Size in bytes of the Venus capset payload (`struct virgl_renderer_capset_venus`).
 pub const VENUS_CAPSET_SIZE: usize = 64;
+
+/// Global retire callback bridge for C `vkr_renderer_retire_fence_callback_type`.
+static VENUS_RETIRE: OnceLock<Mutex<Option<Retire>>> = OnceLock::new();
+
+unsafe extern "C" fn vkr_retire_trampoline(ctx_id: u32, ring_idx: u32, fence_id: u64) {
+    if let Some(lock) = VENUS_RETIRE.get() {
+        let cb = lock.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(Arc::clone);
+        if let Some(f) = cb {
+            f(ctx_id, ring_idx, fence_id);
+        }
+    }
+}
 
 /// Wire layout of `virgl_renderer_capset_venus` (virglrenderer `src/venus/venus-protocol`).
 #[repr(C)]
@@ -81,7 +88,7 @@ enum BlobKind {
 }
 
 struct VenusBlob {
-    _ctx: u32,
+    ctx: u32,
     _blob_id: u64,
     kind: BlobKind,
 }
@@ -101,6 +108,7 @@ pub struct VenusRenderer {
     pool_pa: u64,
     pool_size: u64,
     capset: VenusCapset,
+    vkr_active: bool,
     _log: LogFn,
     state: Mutex<State>,
 }
@@ -115,6 +123,7 @@ impl VenusRenderer {
         pool_pa: u64,
         pool_size: u64,
         vk_xml_version: u32,
+        vkr_active: bool,
         log: LogFn,
     ) -> Self {
         let capset = VenusCapset {
@@ -133,6 +142,7 @@ impl VenusRenderer {
             pool_pa,
             pool_size,
             capset,
+            vkr_active,
             _log: log,
             state: Mutex::new(State {
                 contexts: HashMap::new(),
@@ -174,10 +184,24 @@ pub fn open(
     log: LogFn,
 ) -> Result<Box<dyn Gpu3d>, String> {
     let lib = probe_vulkan_loader()?;
-    log(1, &format!("gpu: venus: probed host Vulkan loader ({lib}); CAPSET_VENUS scaffold ready"));
-    // Advertise Vulkan 1.3.0 XML baseline (matches Mali-G57 MC2 Android 16 ICD).
+    let mut vkr_active = false;
+    if venus_sys::AVAILABLE {
+        let cbs = venus_sys::VkrRendererCallbacks {
+            debug_logger: None,
+            retire_fence: Some(vkr_retire_trampoline),
+        };
+        let flags = venus_sys::VKR_RENDERER_THREAD_SYNC | venus_sys::VKR_RENDERER_ASYNC_FENCE_CB;
+        if venus_sys::renderer_init(flags, &cbs) {
+            vkr_active = true;
+            log(1, &format!("gpu: venus: initialized virglrenderer Venus over {lib} (CAPSET_VENUS active)"));
+        } else {
+            return Err(format!("vkr_renderer_init failed over {lib}"));
+        }
+    } else {
+        log(1, &format!("gpu: venus: probed {lib} (venus-sys not linked; scaffold mode)"));
+    }
     let vk_1_3 = (1 << 22) | (3 << 12);
-    Ok(Box::new(VenusRenderer::new(ram_fd, ram_phys, ram_size, pool_pa, pool_size, vk_1_3, log)))
+    Ok(Box::new(VenusRenderer::new(ram_fd, ram_phys, ram_size, pool_pa, pool_size, vk_1_3, vkr_active, log)))
 }
 
 impl Gpu3d for VenusRenderer {
@@ -193,6 +217,12 @@ impl Gpu3d for VenusRenderer {
         if id != CAPSET_VENUS {
             return 0;
         }
+        if self.vkr_active {
+            let n = venus_sys::get_capset(out, venus_sys::VKR_RENDERER_THREAD_SYNC);
+            if n > 0 {
+                return n;
+            }
+        }
         self.capset.encode(out)
     }
 
@@ -204,24 +234,34 @@ impl Gpu3d for VenusRenderer {
         if st.contexts.contains_key(&ctx) {
             return Err(Errno(libc::EEXIST));
         }
+        if self.vkr_active && !venus_sys::create_context(ctx, 0, name) {
+            return Err(Errno(libc::EIO));
+        }
         st.contexts.insert(ctx, VenusContext { _name: name.to_vec(), attached: HashSet::new() });
         Ok(())
     }
 
     fn ctx_destroy(&self, ctx: u32) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        st.contexts.remove(&ctx);
+        if st.contexts.remove(&ctx).is_some() && self.vkr_active {
+            venus_sys::destroy_context(ctx);
+        }
     }
 
     fn submit(&self, ctx: u32, commands: &[u8]) -> Result<(), Errno> {
         if commands.len() % 4 != 0 {
             return Err(Errno(libc::EINVAL));
         }
-        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !st.contexts.contains_key(&ctx) {
+        let exists = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.contexts.contains_key(&ctx)
+        };
+        if !exists {
             return Err(Errno(libc::ENOENT));
         }
-        // Phase 2: forward Venus command stream to virglrenderer / Mali Vulkan ring decoder.
+        if self.vkr_active && !venus_sys::submit_cmd(ctx, commands) {
+            return Err(Errno(libc::EIO));
+        }
         Ok(())
     }
 
@@ -233,6 +273,12 @@ impl Gpu3d for VenusRenderer {
             }
             st.retire.as_ref().map(Arc::clone)
         };
+        if self.vkr_active {
+            if !venus_sys::submit_fence(ctx, 0, u64::from(ring), fence) {
+                return Err(Errno(libc::EIO));
+            }
+            return Ok(());
+        }
         if let Some(cb) = retire {
             cb(ctx, ring, fence);
         }
@@ -266,11 +312,24 @@ impl Gpu3d for VenusRenderer {
             }
             BLOB_HOST3D_GUEST => {
                 let chunks = gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries)?;
+                if self.vkr_active {
+                    if let Some(first) = chunks.first() {
+                        // SAFETY: dup'ing udmabuf fd because virglrenderer takes ownership on import.
+                        let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
+                        if dup_fd < 0 || !venus_sys::import_dmabuf(ctx, res, dup_fd, first.size) {
+                            if dup_fd >= 0 {
+                                // SAFETY: closing dup_fd after failed import.
+                                unsafe { libc::close(dup_fd) };
+                            }
+                            return Err(Errno(libc::EIO));
+                        }
+                    }
+                }
                 BlobKind::Guest { _chunks: chunks }
             }
             _ => return Err(Errno(libc::EINVAL)),
         };
-        st.blobs.insert(res, VenusBlob { _ctx: ctx, _blob_id: blob_id, kind });
+        st.blobs.insert(res, VenusBlob { ctx, _blob_id: blob_id, kind });
         Ok(())
     }
 
@@ -303,15 +362,27 @@ impl Gpu3d for VenusRenderer {
 
     fn unref(&self, res: u32) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        st.blobs.remove(&res);
+        if let Some(blob) = st.blobs.remove(&res) {
+            if self.vkr_active {
+                venus_sys::destroy_resource(blob.ctx, res);
+            }
+        }
         for c in st.contexts.values_mut() {
             c.attached.remove(&res);
         }
     }
 
     fn set_retire(&self, retire: Retire) {
+        let lock = VENUS_RETIRE.get_or_init(|| Mutex::new(None));
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&retire));
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.retire = Some(retire);
+    }
+
+    fn shutdown(&self) {
+        if self.vkr_active {
+            venus_sys::renderer_fini();
+        }
     }
 }
 
@@ -324,7 +395,7 @@ mod tests {
 
     #[test]
     fn capset_wire_encoding_matches_venus_v1() {
-        let r = VenusRenderer::new(-1, 0, 0, 0x8000_0000, 1 << 20, (1 << 22) | (3 << 12), noop_log);
+        let r = VenusRenderer::new(-1, 0, 0, 0x8000_0000, 1 << 20, (1 << 22) | (3 << 12), false, noop_log);
         assert_eq!(r.capset_count(), 1);
         assert_eq!(r.capset_info(0), Some((CAPSET_VENUS, VENUS_WIRE_FORMAT_VERSION, VENUS_CAPSET_SIZE as u32)));
         assert_eq!(r.capset_info(1), None);
@@ -338,7 +409,7 @@ mod tests {
 
     #[test]
     fn context_host_blob_and_fence_lifecycle() {
-        let r = VenusRenderer::new(-1, 0, 0, 0x9000_0000, 64 * 1024, (1 << 22) | (3 << 12), noop_log);
+        let r = VenusRenderer::new(-1, 0, 0, 0x9000_0000, 64 * 1024, (1 << 22) | (3 << 12), false, noop_log);
         let retired = Arc::new(AtomicU64::new(0));
         let retired_cb = Arc::clone(&retired);
         r.set_retire(Arc::new(move |_ctx, _ring, fence| {

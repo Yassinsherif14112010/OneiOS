@@ -27,6 +27,7 @@ onecell.workspace = true
 oneencoder.workspace = true
 oneios-display.workspace = true
 drm2kgsl-sys.workspace = true
+venus-sys.workspace = true
 oneios-switches.workspace = true
 
 [lints]

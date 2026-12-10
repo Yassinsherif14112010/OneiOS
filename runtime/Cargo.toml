@@ -4,7 +4,7 @@
 # The task stub and the test kernel are bare-metal programs (aarch64-unknown-none): their own workspaces, excluded here.
 [workspace]
 resolver = "2"
-members = ["core", "abi", "loader", "bridges", "bridges/camera", "bridges/cell", "bridges/cell/parse", "bridges/encoder", "display", "gunyah", "switches", "xnuhost", "xnuhost/drm2kgsl", "package"]
+members = ["core", "abi", "loader", "bridges", "bridges/camera", "bridges/cell", "bridges/cell/parse", "bridges/encoder", "display", "gunyah", "switches", "xnuhost", "xnuhost/drm2kgsl", "xnuhost/venus", "package"]
 exclude = ["xnuhost/stub", "xnuhost/testkernel"]
 
 [workspace.package]
@@ -24,6 +24,7 @@ onecell = { path = "bridges/cell" }
 oneencoder = { path = "bridges/encoder" }
 oneios-display = { path = "display" }
 drm2kgsl-sys = { path = "xnuhost/drm2kgsl" }
+venus-sys = { path = "xnuhost/venus" }
 # the switches and xnuhost.conf's keys (also a path dependency of tools/oneios-tool)
 oneios-switches = { path = "switches" }
 
