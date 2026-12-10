@@ -47,7 +47,7 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
           cargo build --release --manifest-path runtime/Cargo.toml \
             --target aarch64-linux-android -p oneios-package-tools --bin test_a07_gpu
-          RUSTFLAGS="-C target-feature=+crt-static" \
+          RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-Wl,--allow-multiple-definition" \
             cargo build --release --manifest-path runtime/Cargo.toml \
             --target-dir runtime/target-static \
             --target aarch64-linux-android -p xnuhost --bin xnuhost
