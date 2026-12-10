@@ -37,6 +37,7 @@ const VENUS_SOURCES: &[&str] = &[
 
 const INCLUDES: &[&str] = &[
     "src",
+    "src/drm/drm-uapi",
     "src/venus",
     "src/venus/venus-protocol",
     "src/mesa",
