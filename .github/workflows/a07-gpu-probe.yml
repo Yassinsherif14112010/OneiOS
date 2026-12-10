@@ -1,0 +1,44 @@
+name: A07 Mali-G57 GPU Probe & Venus Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/package/src/bin/test_a07_gpu.rs'
+      - 'runtime/package/Cargo.toml'
+      - 'runtime/xnuhost/src/gpu3d_venus.rs'
+      - 'runtime/xnuhost/src/gpu3d.rs'
+      - 'runtime/xnuhost/src/lib.rs'
+      - 'docs/a07-gpu.md'
+      - '.github/workflows/a07-gpu-probe.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install aarch64-linux-android Rust target
+        run: rustup target add aarch64-linux-android
+
+      - name: Run host unit tests for gpu3d_venus
+        run: cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
+
+      - name: Build test_a07_gpu for Android arm64
+        run: |
+          set -euo pipefail
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)
+          LINKER="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+          echo "Using linker: $LINKER"
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER" \
+            cargo build --release --manifest-path runtime/Cargo.toml \
+            --target aarch64-linux-android -p oneios-package-tools --bin test_a07_gpu
+          ls -lh runtime/target/aarch64-linux-android/release/test_a07_gpu
+
+      - name: Upload test_a07_gpu artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test_a07_gpu-android-arm64
+          path: runtime/target/aarch64-linux-android/release/test_a07_gpu
+          if-no-files-found: error

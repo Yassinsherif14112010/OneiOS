@@ -36,6 +36,7 @@ impl Entry {
     }
 }
 
+pub const CAPSET_VENUS: u32 = 4;
 pub const CAPSET_DRM: u32 = 6;
 pub const BLOB_GUEST: u32 = 1;
 pub const BLOB_HOST3D: u32 = 2;
@@ -163,6 +164,20 @@ pub fn amdgpu_open(
     log: LogFn,
 ) -> Result<Box<dyn Gpu3d>, String> {
     crate::gpu3d_amdgpu::open(node, ram_fd, ram_phys, ram_size, pool_host, pool_pa, pool_size, log)
+}
+
+/// The virtio-gpu Venus (Vulkan) renderer (gpu3d_venus.rs: Galaxy A07 Mali-G57 MC2) over Android's `libvulkan.so`.
+#[allow(clippy::too_many_arguments)]
+pub fn venus_open(
+    ram_fd: RawFd,
+    ram_phys: u64,
+    ram_size: u64,
+    pool_host: *mut u8,
+    pool_pa: u64,
+    pool_size: u64,
+    log: LogFn,
+) -> Result<Box<dyn Gpu3d>, String> {
+    crate::gpu3d_venus::open(ram_fd, ram_phys, ram_size, pool_host, pool_pa, pool_size, log)
 }
 
 // ---- guest pages as dma-bufs (/dev/udmabuf)---------------------------------------------------------------------------

@@ -22,3 +22,8 @@ workspace = true
 [[bin]]
 name = "test_a56_gpu"
 path = "src/bin/test_a56_gpu.rs"
+
+# The Galaxy A07's Mali-G57 MC2 Vulkan/Venus GPU path alone (docs/a07-gpu.md)
+[[bin]]
+name = "test_a07_gpu"
+path = "src/bin/test_a07_gpu.rs"
