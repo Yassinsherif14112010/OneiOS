@@ -35,10 +35,19 @@ jobs:
       - name: Run host unit tests for gpu3d_venus (with virglrenderer Venus linked)
         run: cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
 
+      - name: Cache pinned Android NDK 28.2
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ci-ndk-28.2.13676358
+
       - name: Build test_a07_gpu and xnuhost (with Venus) for Android arm64
         run: |
           set -euo pipefail
-          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/28* /usr/local/lib/android/sdk/ndk/27* /usr/local/lib/android/sdk/ndk/* 2>/dev/null | head -n 1)
+          NDK_DIR="/usr/local/lib/android/sdk/ndk/28.2.13676358"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" >/dev/null
+          fi
           LINKER="$PWD/runtime/ndk-cc"
           chmod +x "$LINKER"
           echo "Using NDK=$NDK_DIR linker=$LINKER"
