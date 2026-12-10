@@ -38,7 +38,7 @@ jobs:
       - name: Build test_a07_gpu and xnuhost (with Venus) for Android arm64
         run: |
           set -euo pipefail
-          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/28* /usr/local/lib/android/sdk/ndk/27* /usr/local/lib/android/sdk/ndk/* 2>/dev/null | head -n 1)
           LINKER="$PWD/runtime/ndk-cc"
           chmod +x "$LINKER"
           echo "Using NDK=$NDK_DIR linker=$LINKER"
@@ -47,7 +47,7 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
           cargo build --release --manifest-path runtime/Cargo.toml \
             --target aarch64-linux-android -p oneios-package-tools --bin test_a07_gpu
-          RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-Wl,--allow-multiple-definition" \
+          RUSTFLAGS="-C target-feature=+crt-static" \
             cargo build --release --manifest-path runtime/Cargo.toml \
             --target-dir runtime/target-static \
             --target aarch64-linux-android -p xnuhost --bin xnuhost
