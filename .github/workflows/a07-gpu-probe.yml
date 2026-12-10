@@ -21,8 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install aarch64-linux-android Rust target
-        run: rustup target add aarch64-linux-android
+      - name: Install Android & bare-metal Rust targets
+        run: rustup target add aarch64-linux-android aarch64-unknown-none
 
       - name: Checkout pinned Droid-VM/virglrenderer (for venus-sys + drm2kgsl)
         run: |
