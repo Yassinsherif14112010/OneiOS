@@ -39,7 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)
-          LINKER="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+          LINKER="$PWD/runtime/ndk-cc"
+          chmod +x "$LINKER"
           echo "Using NDK=$NDK_DIR linker=$LINKER"
           export ANDROID_NDK_HOME="$NDK_DIR"
           export NDK="$NDK_DIR"
