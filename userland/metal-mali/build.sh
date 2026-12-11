@@ -137,6 +137,11 @@ for p in sorted((src / "src/gallium/drivers/zink").glob("*")):
             '#include "MoltenVK/mvk_config.h"',
             '#if !defined(ONEIOS_ZINK_VENUS)\n#include "MoltenVK/mvk_config.h"\n#endif',
         )
+    if '#include "MoltenVK/mvk_config.h"' in new_txt and "ONEIOS_ZINK_VENUS" not in new_txt:
+        new_txt = new_txt.replace(
+            '#include "MoltenVK/mvk_config.h"',
+            '#if !defined(ONEIOS_ZINK_VENUS)\n#include "MoltenVK/mvk_config.h"\n#endif',
+        )
     if 'libvulkan.1.dylib' in new_txt and '@loader_path/libvulkan_virtio.dylib' not in new_txt:
         new_txt = new_txt.replace('@rpath/libvulkan.1.dylib', '@loader_path/libvulkan_virtio.dylib')
         new_txt = new_txt.replace('"libvulkan.1.dylib"', '"@loader_path/libvulkan_virtio.dylib"')
