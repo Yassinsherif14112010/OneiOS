@@ -12,6 +12,7 @@ on:
       - 'runtime/xnuhost/src/gpu3d.rs'
       - 'runtime/xnuhost/src/lib.rs'
       - 'runtime/xnuhost/src/config.rs'
+      - 'runtime/xnuhost/src/session.rs'
       - 'runtime/xnuhost/src/session/board.rs'
       - 'kernel/patches/oneios-hosted/gpu/**'
       - 'docs/a07-gpu.md'

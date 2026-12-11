@@ -657,11 +657,28 @@ pub fn main() -> i32 {
     {
         // Before any thread exists: bionic gives each new thread of a program with target SDK >= 31 its own APIA key.
         // The kernel's vCPUs and the tasks need one key set (host.rs, shared_by_threads).
-        extern "C" {
-            fn android_set_application_target_sdk_version(target: u32);
+        #[cfg(target_feature = "crt-static")]
+        {
+            extern "C" {
+                fn android_set_application_target_sdk_version(target: u32);
+            }
+            // SAFETY: bionic's call, made while the process has one thread.
+            unsafe { android_set_application_target_sdk_version(30) };
         }
-        // SAFETY: bionic's call, made while the process has one thread.
-        unsafe { android_set_application_target_sdk_version(30) };
+        #[cfg(not(target_feature = "crt-static"))]
+        {
+            // Dynamic builds (used for Mali Venus dlopen("libvulkan.so")) resolve the private bionic symbol via dlsym.
+            unsafe {
+                let sym = libc::dlsym(
+                    libc::RTLD_DEFAULT,
+                    b"android_set_application_target_sdk_version\0".as_ptr().cast(),
+                );
+                if !sym.is_null() {
+                    let f: extern "C" fn(u32) = std::mem::transmute(sym);
+                    f(30);
+                }
+            }
+        }
     }
     let mut config = Config::new();
     if let Err(e) = config.args(&argv) {
