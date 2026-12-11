@@ -40,7 +40,7 @@ git -C "$SRC" checkout -q "$MESA_PIN"
 
 # 1. Inject vn_renderer_darwin.c + DroidVMVirtgpuABI.h into Mesa's Venus ICD
 cp "$HERE/vn_renderer_darwin.c" "$SRC/src/virtio/vulkan/vn_renderer_darwin.c"
-cp "$ROOT/kernel/patches/oneios-hosted/gpu/DroidVMVirtgpuABI.h" "$SRC/src/virtio/vulkan/DroidVMVirtgpuABI.h"
+cp "$HERE/DroidVMVirtgpuABI.h" "$SRC/src/virtio/vulkan/DroidVMVirtgpuABI.h"
 
 python3 - "$SRC" <<'PY'
 import pathlib, sys
@@ -59,12 +59,13 @@ text = text.replace(
     1,
 )
 text = text.replace(
-    "#ifdef HAVE_LIBDRM\n",
+    "#ifdef HAVE_LIBDRM\n   VkResult result;\n",
     "#ifdef __APPLE__\n"
     "   return vn_renderer_create_darwin(instance, alloc, renderer);\n"
-    "#elif defined(HAVE_LIBDRM)\n",
+    "#elif defined(HAVE_LIBDRM)\n   VkResult result;\n",
     1,
 )
+assert "vn_renderer_create_darwin(instance, alloc, renderer);\n#elif" in text
 hdr.write_text(text)
 
 # Patch src/virtio/vulkan/meson.build to build vn_renderer_darwin.c on Darwin
@@ -88,14 +89,7 @@ m = m.replace(
 )
 mb.write_text(m)
 
-# Patch top-level meson.build so virtio Vulkan driver is allowed on Darwin (no DRM required)
-top = src / "meson.build"
-t = top.read_text()
-t = t.replace(
-    "if with_virtio_vk and not with_platform_windows and not with_platform_android and not system_has_kms_drm",
-    "if false and with_virtio_vk",
-)
-top.write_text(t)
+# (top-level meson.build needs no patch: with_virtio_vk only depends on -Dvulkan-drivers)
 
 # Patch zink_screen.c to load @loader_path/libvulkan_virtio.dylib instead of MoltenVK on Darwin
 zs = src / "src/gallium/drivers/zink/zink_screen.c"

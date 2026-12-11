@@ -20,9 +20,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 
-#include "util/os_time.h"
+#include "util/macros.h"
 #include "util/u_math.h"
-#include "virtio-gpu/virtgpu_hw.h"
+#include "virtio/virtio-gpu/venus_hw.h"
 
 #include "vn_instance.h"
 #include "vn_renderer.h"
@@ -62,7 +62,7 @@ struct darwin_venus {
    io_connect_t conn;
    uint32_t context_id;
    struct virgl_renderer_capset_venus capset;
-   struct vn_renderer_shmem_pool shmem_pool;
+   struct vn_renderer_shmem_cache shmem_cache;
    pthread_mutex_t lock;
 };
 
@@ -115,7 +115,9 @@ darwin_venus_shmem_destroy(struct vn_renderer *renderer,
                            struct vn_renderer_shmem *shmem)
 {
    struct darwin_venus *gpu = (struct darwin_venus *)renderer;
-   vn_renderer_shmem_cache_add(&gpu->shmem_pool.cache, shmem);
+   if (vn_renderer_shmem_cache_add(&gpu->shmem_cache, shmem))
+      return;
+   darwin_venus_shmem_destroy_now(&gpu->base, shmem);
 }
 
 static struct vn_renderer_shmem *
@@ -124,9 +126,11 @@ darwin_venus_shmem_create(struct vn_renderer *renderer, size_t size)
    struct darwin_venus *gpu = (struct darwin_venus *)renderer;
 
    struct vn_renderer_shmem *cached =
-      vn_renderer_shmem_cache_get(&gpu->shmem_pool.cache, size);
-   if (cached)
+      vn_renderer_shmem_cache_get(&gpu->shmem_cache, size);
+   if (cached) {
+      cached->refcount = VN_REFCOUNT_INIT(1);
       return cached;
+   }
 
    size_t aligned = align64(size, 4096);
    struct droidvm_virtgpu_create_blob req = {
@@ -493,7 +497,7 @@ darwin_venus_destroy(struct vn_renderer *renderer,
                      const VkAllocationCallbacks *alloc)
 {
    struct darwin_venus *gpu = (struct darwin_venus *)renderer;
-   vn_renderer_shmem_pool_fini(renderer, &gpu->shmem_pool);
+   vn_renderer_shmem_cache_fini(&gpu->shmem_cache);
    if (gpu->conn)
       IOServiceClose(gpu->conn);
    pthread_mutex_destroy(&gpu->lock);
@@ -602,7 +606,8 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    gpu->base.sync_ops.read = darwin_venus_sync_read;
    gpu->base.sync_ops.write = darwin_venus_sync_write;
 
-   vn_renderer_shmem_pool_init(&gpu->base, &gpu->shmem_pool);
+   vn_renderer_shmem_cache_init(&gpu->shmem_cache, &gpu->base,
+                                darwin_venus_shmem_destroy_now);
    *renderer = &gpu->base;
    return VK_SUCCESS;
 }
