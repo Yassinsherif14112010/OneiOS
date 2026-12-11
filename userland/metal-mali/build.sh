@@ -105,6 +105,19 @@ z = z.replace(
     1,
 )
 zs.write_text(z)
+
+# Zink's Darwin branch demands a MoltenVK SDK. Our zink talks to the Venus ICD
+# instead, so only take that branch when the user actually passed moltenvk-dir.
+zm = src / "src/gallium/drivers/zink/meson.build"
+zmtext = zm.read_text()
+old = "if host_machine.system() == 'darwin'\n"
+assert old in zmtext
+zmtext = zmtext.replace(
+    old,
+    "if host_machine.system() == 'darwin' and get_option('moltenvk-dir') != ''\n",
+    1,
+)
+zm.write_text(zmtext)
 print("Patched Mesa Venus + Zink cleanly for arm64-apple-ios16.5")
 PY
 
