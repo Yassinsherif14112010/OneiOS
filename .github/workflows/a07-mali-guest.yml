@@ -1,0 +1,43 @@
+name: A07 Mali-G57 Guest Venus + Zink Build (iOS 16.5 arm64)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'userland/metal-mali/**'
+      - '.github/workflows/a07-mali-guest.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios-venus-zink:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore executable bits
+        run: chmod +x userland/metal-mali/build.sh
+
+      - name: Install build tools (ninja, bison, flex, meson, mako, pyyaml)
+        run: |
+          brew install ninja bison flex python@3.12
+          python3.12 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q meson mako pyyaml packaging
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH"
+
+      - name: Build libvulkan_virtio.dylib (Mesa Venus ICD) for arm64-apple-ios16.5
+        env:
+          JOBS: '4'
+        run: |
+          set -euo pipefail
+          ./userland/metal-mali/build.sh
+
+      - name: Upload A07 iOS 16.5 Venus ICD artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a07-mali-guest-20F66
+          path: |
+            out/metal-mali/ios/libvulkan_virtio.dylib
+          if-no-files-found: error
