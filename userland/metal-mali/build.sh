@@ -120,6 +120,27 @@ z = z.replace(
 )
 zs.write_text(z)
 
+# Guard MoltenVK/mvk_vulkan.h in zink_instance.py (and any other zink templates/sources)
+patched_mvk = 0
+for p in sorted((src / "src/gallium/drivers/zink").glob("*")):
+    if p.suffix not in (".c", ".h", ".py"):
+        continue
+    txt = p.read_text()
+    new_txt = txt
+    if '#include "MoltenVK/mvk_vulkan.h"' in new_txt and "ONEIOS_ZINK_VENUS" not in new_txt:
+        new_txt = new_txt.replace(
+            '#include "MoltenVK/mvk_vulkan.h"',
+            '#if !defined(ONEIOS_ZINK_VENUS)\n#include "MoltenVK/mvk_vulkan.h"\n#endif',
+        )
+    if 'libvulkan.1.dylib' in new_txt and '@loader_path/libvulkan_virtio.dylib' not in new_txt:
+        new_txt = new_txt.replace('@rpath/libvulkan.1.dylib', '@loader_path/libvulkan_virtio.dylib')
+        new_txt = new_txt.replace('"libvulkan.1.dylib"', '"@loader_path/libvulkan_virtio.dylib"')
+    if new_txt != txt:
+        p.write_text(new_txt)
+        patched_mvk += 1
+        print(f"Patched MoltenVK/VK_LIBNAME in {p.name}")
+assert patched_mvk > 0, "MoltenVK/mvk_vulkan.h not found in src/gallium/drivers/zink"
+
 # Zink's Darwin branch demands a MoltenVK SDK. Our zink talks to the Venus ICD instead.
 zm = src / "src/gallium/drivers/zink/meson.build"
 zmtext = zm.read_text()
