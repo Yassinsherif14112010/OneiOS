@@ -84,7 +84,8 @@ m = m.replace(
 m = m.replace(
     "vn_link_args = [\n",
     "vn_link_args = [\n"
-    "  '-Wl,-install_name,@loader_path/libvulkan_virtio.dylib',\n",
+    "  '-Wl,-install_name,@loader_path/libvulkan_virtio.dylib',\n"
+    "  '-Wl,-undefined,dynamic_lookup',\n",
     1,
 )
 mb.write_text(m)
@@ -169,5 +170,14 @@ install -m 755 "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" "$DEST/libvulka
 codesign --force --sign - "$DEST/libvulkan_virtio.dylib"
 file "$DEST/libvulkan_virtio.dylib"
 otool -L "$DEST/libvulkan_virtio.dylib"
+# Mesa's generated entrypoint tables declare every Vulkan command weak and rely on missing ones resolving to
+# NULL. Mach-O needs -Wl,-undefined,dynamic_lookup for that; keep the remaining list to the expected sets.
+say "remaining weak undefined symbols:"
+UNRESOLVED=$(xcrun nm -u "$DEST/libvulkan_virtio.dylib" | awk '{print $NF}' | grep '^_' || true)
+printf '%s\n' "$UNRESOLVED" | sed 's/^_//' | sed '/^$/d' | sort | tee "$OUT/undefined.txt"
+if printf '%s\n' "$UNRESOLVED" | grep -vE '^_(vk_cmd_enqueue_|wsi_)' | grep -q .; then
+  echo "metal-mali: unexpected undefined symbols above" >&2
+  exit 1
+fi
 ls -lh "$DEST/libvulkan_virtio.dylib"
 say "SUCCESS: libvulkan_virtio.dylib built for arm64-apple-ios16.5!"
