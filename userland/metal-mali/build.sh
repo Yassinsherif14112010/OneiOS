@@ -172,11 +172,21 @@ file "$DEST/libvulkan_virtio.dylib"
 otool -L "$DEST/libvulkan_virtio.dylib"
 # Mesa's generated entrypoint tables declare every Vulkan command weak and rely on missing ones resolving to
 # NULL. Mach-O needs -Wl,-undefined,dynamic_lookup for that; keep the remaining list to the expected sets.
-say "remaining weak undefined symbols:"
-UNRESOLVED=$(xcrun nm -u "$DEST/libvulkan_virtio.dylib" | awk '{print $NF}' | grep '^_' || true)
-printf '%s\n' "$UNRESOLVED" | sed 's/^_//' | sed '/^$/d' | sort | tee "$OUT/undefined.txt"
-if printf '%s\n' "$UNRESOLVED" | grep -vE '^_(vk_cmd_enqueue_|wsi_)' | grep -q .; then
-  echo "metal-mali: unexpected undefined symbols above" >&2
+# nm -u also prints normal imports (libSystem, IOKit), so ask nm -m for the symbols whose library ordinal is
+# dynamic lookup: those are the ones that become NULL at run time. A normal import always names its library.
+say "remaining dynamically looked up symbols:"
+UNRESOLVED=$(xcrun nm -m "$DEST/libvulkan_virtio.dylib" \
+  | grep '(undefined)' | grep -v '(from ' \
+  | sed -E 's/^.*external //' | awk '{print $1}' || true)
+printf '%s\n' "$UNRESOLVED" | sed '/^$/d' | sort > "$OUT/undefined.txt"
+UNRESOLVED_COUNT=$(sed '/^$/d' "$OUT/undefined.txt" | wc -l | tr -d ' ')
+echo "metal-mali: $UNRESOLVED_COUNT dynamically looked up symbols ($OUT/undefined.txt)"
+if [ "$UNRESOLVED_COUNT" -eq 0 ]; then
+  echo "metal-mali: no dynamically looked up symbols; did -Wl,-undefined,dynamic_lookup apply?" >&2
+  exit 1
+fi
+if grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | grep -q .; then
+  echo "metal-mali: unexpected dynamically looked up symbols above" >&2
   exit 1
 fi
 ls -lh "$DEST/libvulkan_virtio.dylib"
