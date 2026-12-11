@@ -138,7 +138,7 @@ EOF
 
 # 3. Configure & build Mesa Venus ICD (libvulkan_virtio.dylib) + Zink
 rm -rf "$BUILD"
-meson setup "$BUILD" "$SRC" --cross-file "$CROSS" --wrap-mode=nofallback \
+meson setup "$BUILD" "$SRC" --cross-file "$CROSS" --wrap-mode=default \
   -Dbuildtype=release -Db_ndebug=true \
   -Dvulkan-drivers=virtio \
   -Dgallium-drivers=zink,softpipe \
