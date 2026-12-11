@@ -221,8 +221,9 @@ named!(
 );
 named!(
     /// gpu=: auto (3D when the host has KGSL, udmabuf and a dma heap; on an amdgpu host without KGSL, the amdgpu
-    /// renderer when the gpuaddon carries OneiOSRadeonMetal and its self-test passes), 3d (or do not start), 2d.
-    Gpu { Auto = "auto", ThreeD = "3d", TwoD = "2d" }
+    /// renderer when the gpuaddon carries OneiOSRadeonMetal and its self-test passes), 3d (or do not start), 2d,
+    /// venus (Mali-G57 MC2 VirtIO-GPU Venus renderer via libvulkan.so).
+    Gpu { Auto = "auto", ThreeD = "3d", TwoD = "2d", Venus = "venus" }
 );
 named!(
     /// gpu-level=: deadline (default: the top level only for frames that would miss), hold (every render-server frame

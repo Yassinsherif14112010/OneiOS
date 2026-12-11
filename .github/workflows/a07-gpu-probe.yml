@@ -11,6 +11,9 @@ on:
       - 'runtime/xnuhost/src/gpu3d_venus.rs'
       - 'runtime/xnuhost/src/gpu3d.rs'
       - 'runtime/xnuhost/src/lib.rs'
+      - 'runtime/xnuhost/src/config.rs'
+      - 'runtime/xnuhost/src/session/board.rs'
+      - 'kernel/patches/oneios-hosted/gpu/**'
       - 'docs/a07-gpu.md'
       - '.github/workflows/a07-gpu-probe.yml'
   workflow_dispatch:
@@ -31,6 +34,11 @@ jobs:
           git clone --depth 1 --branch wip/hackintosh https://github.com/Droid-VM/virglrenderer.git external/virglrenderer || true
           git -C external/virglrenderer fetch --depth 1 origin 7e17c8e814e963912fc1e4e737137a31b5efa027
           git -C external/virglrenderer checkout 7e17c8e814e963912fc1e4e737137a31b5efa027
+
+      - name: Run kernel GPU choice unit test (including Mali Venus)
+        run: |
+          cc -Wall -Wextra -Werror kernel/patches/oneios-hosted/gpu/tests/test_choice.c -o /tmp/test_choice
+          /tmp/test_choice
 
       - name: Run host unit tests for gpu3d_venus (with virglrenderer Venus linked)
         run: cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
@@ -56,11 +64,10 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
           cargo build --release --manifest-path runtime/Cargo.toml \
             --target aarch64-linux-android -p oneios-package-tools --bin test_a07_gpu
-          RUSTFLAGS="-C target-feature=+crt-static" \
-            cargo build --release --manifest-path runtime/Cargo.toml \
-            --target-dir runtime/target-static \
+          # Dynamic bionic link so virglrenderer's Venus dlopen("libvulkan.so") works on Android 16.
+          cargo build --release --manifest-path runtime/Cargo.toml \
             --target aarch64-linux-android -p xnuhost --bin xnuhost
-          ls -lh runtime/target/aarch64-linux-android/release/test_a07_gpu runtime/target-static/aarch64-linux-android/release/xnuhost
+          ls -lh runtime/target/aarch64-linux-android/release/test_a07_gpu runtime/target/aarch64-linux-android/release/xnuhost
 
       - name: Upload A07 Venus artifacts
         uses: actions/upload-artifact@v4
@@ -68,5 +75,5 @@ jobs:
           name: a07-venus-android-arm64
           path: |
             runtime/target/aarch64-linux-android/release/test_a07_gpu
-            runtime/target-static/aarch64-linux-android/release/xnuhost
+            runtime/target/aarch64-linux-android/release/xnuhost
           if-no-files-found: error

@@ -107,6 +107,16 @@ int main(void)
         CHECK(!oneios_gpu_cpu_hides(0, gl));
     }
 
+    // The A07 Mali-G57 Venus accelerator (oneios-gpu-mali=1 + ONEIOS_DRM_CONTEXT_VENUS).
+    for (int metal = -1; metal <= 1; ++metal) {
+        CHECK(oneios_gpu_accelerator_choice_v2(3, ONEIOS_DRM_CONTEXT_VENUS, metal, -1, 1, &why) == ONEIOS_ACCEL_MALI && why == ONEIOS_WHY_MALI);
+        CHECK(oneios_gpu_accelerator_choice_v2(3, ONEIOS_DRM_CONTEXT_MSM, metal, -1, 1, &why) == ONEIOS_ACCEL_NONE && why == ONEIOS_WHY_MALI_NOT_VENUS);
+        CHECK(oneios_gpu_accelerator_choice_v2(2, ONEIOS_DRM_CONTEXT_VENUS, metal, -1, 1, &why) == ONEIOS_ACCEL_NONE && why == ONEIOS_WHY_MALI_NOT_VENUS);
+        CHECK(oneios_gpu_accelerator_choice_v2(3, ONEIOS_DRM_CONTEXT_VENUS, metal, -1, 0, &why) == ONEIOS_ACCEL_NONE && why == ONEIOS_WHY_NOT_MSM);
+    }
+    CHECK(!strcmp(oneios_gpu_gles_bundle_for(ONEIOS_ACCEL_MALI, 1), "OneiOSMaliGL"));
+    CHECK(!strcmp(oneios_gpu_gles_bundle_for(ONEIOS_ACCEL_MALI, 0), "AppleMetalGLRenderer"));
+
     // The A56 accelerator's open types.
     CHECK(oneios_gpu_radeon_open_allowed(0x4149));
     CHECK(oneios_gpu_radeon_open_allowed(0x41476800));   // a progress marker

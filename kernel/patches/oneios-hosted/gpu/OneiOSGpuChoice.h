@@ -27,8 +27,9 @@ enum {
     ONEIOS_DRM_CONTEXT_UNKNOWN = 0,   // not read (no 3D, no DRM capset, or the query failed)
     ONEIOS_DRM_CONTEXT_MSM = 1,       // VIRTGPU_DRM_CONTEXT_MSM
     ONEIOS_DRM_CONTEXT_AMDGPU = 2,    // VIRTGPU_DRM_CONTEXT_AMDGPU
+    ONEIOS_DRM_CONTEXT_VENUS = 3,     // VIRTGPU_CAPSET_VENUS (capset 4: Mali-G57 MC2 Vulkan)
 };
-enum { ONEIOS_ACCEL_NONE = 0, ONEIOS_ACCEL_ADRENO = 1, ONEIOS_ACCEL_RADEON = 2 };
+enum { ONEIOS_ACCEL_NONE = 0, ONEIOS_ACCEL_ADRENO = 1, ONEIOS_ACCEL_RADEON = 2, ONEIOS_ACCEL_MALI = 3 };
 // Why (for the start's log line).
 enum {
     ONEIOS_WHY_3D = 0,               // ADRENO: the host offers 3D (MSM capset or not read)
@@ -37,6 +38,8 @@ enum {
     ONEIOS_WHY_NOT_MSM,              // NONE: the capset's context type is not MSM and there is no oneios-gpu-amd=1
     ONEIOS_WHY_AMD,                  // RADEON: oneios-gpu-amd=1 and an AMDGPU capset
     ONEIOS_WHY_AMD_NOT_AMDGPU,       // NONE: oneios-gpu-amd=1 but no 3D or a capset that is not AMDGPU
+    ONEIOS_WHY_MALI,                 // MALI: oneios-gpu-mali=1 and a VENUS capset (capset 4)
+    ONEIOS_WHY_MALI_NOT_VENUS,       // NONE: oneios-gpu-mali=1 but no 3D or no VENUS capset
 };
 
 // gpu_state: oneios_gpu3d_state (3: the 3D device is there). context_type: the capset's, 0 not read. metal: the value
@@ -118,13 +121,27 @@ static inline int oneios_gpu_discovery_key(const char *key)
 //     takes its OpenGL ES renderer (EAGLContext API 3, CA::OGL::GLESContext): the UI is composited on the GPU.
 // xnuhost adds oneios-gpu-amd-gl=1 beside oneios-gpu-amd=1 when the gpuaddon also carries OneiOSRadeonGL.bundle.
 #define ONEIOS_GPU_AMD_GLES_BUNDLE "OneiOSRadeonGL"
+#define ONEIOS_GPU_MALI_METAL_PLUGIN "OneiOSMaliMetal"
+#define ONEIOS_GPU_MALI_GLES_BUNDLE "OneiOSMaliGL"
+
+static inline unsigned oneios_gpu_accelerator_choice_v2(unsigned gpu_state, unsigned context_type, int metal, int amd, int mali, unsigned *why)
+{
+    if (mali > 0) {
+        const int venus = gpu_state == 3 && context_type == ONEIOS_DRM_CONTEXT_VENUS;
+        if (why) *why = venus ? ONEIOS_WHY_MALI : ONEIOS_WHY_MALI_NOT_VENUS;
+        return venus ? ONEIOS_ACCEL_MALI : ONEIOS_ACCEL_NONE;
+    }
+    return oneios_gpu_accelerator_choice(gpu_state, context_type, metal, amd, why);
+}
 #define ONEIOS_GPU_GLES_BUNDLE_STOCK "AppleMetalGLRenderer"
 
 // The accelerator's IOGLESBundleName: kind is oneios_gpu_accelerator_choice's, gl the value of oneios-gpu-amd-gl (-1
 // not given).
 static inline const char *oneios_gpu_gles_bundle_for(unsigned kind, int gl)
 {
-    return kind == ONEIOS_ACCEL_RADEON && gl > 0 ? ONEIOS_GPU_AMD_GLES_BUNDLE : ONEIOS_GPU_GLES_BUNDLE_STOCK;
+    if (kind == ONEIOS_ACCEL_RADEON && gl > 0) return ONEIOS_GPU_AMD_GLES_BUNDLE;
+    if (kind == ONEIOS_ACCEL_MALI && gl > 0) return ONEIOS_GPU_MALI_GLES_BUNDLE;
+    return ONEIOS_GPU_GLES_BUNDLE_STOCK;
 }
 
 // Whether a CPU-composition process reads `key` as absent: every discovery key without GL; with GL (gl > 0) all but

@@ -691,6 +691,19 @@ impl Session {
             }
             let m = mem::state();
             let pool = mem::ram(phys + window, pool_bytes).map_or(std::ptr::null_mut(), |p| p.as_ptr());
+            if config.gpu == Gpu::Venus {
+                match gpu3d::venus_open(m.fd, m.fd_phys, m.head + m.size, pool, phys + window, pool_bytes, gpu_log) {
+                    Ok(g) => {
+                        let _ = add_boot_arg(&mut config.boot_args, "oneios-gpu-mali=1");
+                        logi!("gpu: 3D on venus (Mali-G57): CAPSET_VENUS active; oneios-gpu-mali=1");
+                        gpu = Some(g);
+                    }
+                    Err(why) => {
+                        logi!("gpu: 2D only: venus: {}", why);
+                    }
+                }
+            }
+            if gpu.is_none() && config.gpu != Gpu::Venus {
             let sys: std::sync::Arc<dyn gpu3d_amdgpu::Dev> = std::sync::Arc::new(gpu3d_amdgpu::System);
             let build = self.image_set.as_ref().map(|s| s.build.clone());
             let kernel = config.kernel.clone();
@@ -792,6 +805,7 @@ impl Session {
                     }
                 }
                 gpu3d_amdgpu::Choice::TwoD(why) | gpu3d_amdgpu::Choice::Refuse(why) => fail(why)?,
+            }
             }
         }
         let have_3d = gpu.is_some();

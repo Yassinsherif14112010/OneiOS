@@ -42,16 +42,22 @@ namespace {
 uint32_t drmContextType(uint32_t *bytesOut)
 {
     using namespace DroidVMVirtioGpu;
-    enum : uint32_t { GetCapsetInfo = 0x108, GetCapset = 0x109, CapsetInfoOk = 0x1102, CapsetOk = 0x1103, CapsetDrm = 6 };
+    enum : uint32_t { GetCapsetInfo = 0x108, GetCapset = 0x109, CapsetInfoOk = 0x1102, CapsetOk = 0x1103, CapsetVenus = 4, CapsetDrm = 6 };
     struct InfoAsk { Header h; uint32_t index, padding; };
     struct Info { Header h; uint32_t id, maxVersion, maxSize, padding; };
     struct CapsetAsk { Header h; uint32_t id, version; };
     uint32_t bytes = 0;
+    uint32_t venusBytes = 0;
     for (uint32_t index = 0; index < 16 && !bytes; ++index) {
         InfoAsk ask = {{GetCapsetInfo, 0, 0, 0, 0, {}}, index, 0};
         Info info = {};
         if (command(&ask, sizeof ask, nullptr, 0, &info, sizeof info) || info.h.type != CapsetInfoOk) break;
         if (info.id == CapsetDrm) bytes = info.maxSize;
+        if (info.id == CapsetVenus && !venusBytes) venusBytes = info.maxSize;
+    }
+    if (!bytes && venusBytes >= 20) {
+        *bytesOut = venusBytes;
+        return 3; // ONEIOS_DRM_CONTEXT_VENUS
     }
     *bytesOut = bytes;
     static uint8_t answer[4096];   // once, at the start; the device answers with the whole capset
