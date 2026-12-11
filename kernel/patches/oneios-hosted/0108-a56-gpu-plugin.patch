@@ -6,9 +6,9 @@ diff --git a/bsd/kern/kern_descrip.c b/bsd/kern/kern_descrip.c
  		return;
  	}
 -	if (lines < 64 && (!strncmp(file, "NativeAdrenoMetal", 17) || !strncmp(file, "libvulkan_freedreno", 19))) {
-+	/* 0108 (a56-gpu): and the A56 accelerator's plug-in, OneiOSRadeonMetal (and any OneiOSRadeon* file beside it). */
++	/* 0108 (a56-gpu / a07-venus): the A56's OneiOSRadeon* and the A07's OneiOSMali* / libvulkan_virtio files beside it. */
 +	if (lines < 64 && (!strncmp(file, "NativeAdrenoMetal", 17) || !strncmp(file, "libvulkan_freedreno", 19) ||
-+	    !strncmp(file, "OneiOSRadeon", 12))) {
++	    !strncmp(file, "OneiOSRadeon", 12) || !strncmp(file, "OneiOSMali", 10) || !strncmp(file, "libvulkan_virtio", 16))) {
  		char process[33] = {};
  		lines++;
  		proc_selfname(process, sizeof(process));

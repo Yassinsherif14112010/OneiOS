@@ -692,62 +692,22 @@ impl Session {
             let m = mem::state();
             let pool = mem::ram(phys + window, pool_bytes).map_or(std::ptr::null_mut(), |p| p.as_ptr());
             if config.gpu == Gpu::Venus {
-                match gpu3d::venus_open(m.fd, m.fd_phys, m.head + m.size, pool, phys + window, pool_bytes, gpu_log) {
-                    Ok(g) => {
-                        let _ = add_boot_arg(&mut config.boot_args, "oneios-gpu-mali=1");
-                        logi!("gpu: 3D on venus (Mali-G57): CAPSET_VENUS active; oneios-gpu-mali=1");
-                        gpu = Some(g);
-                    }
-                    Err(why) => {
-                        logi!("gpu: 2D only: venus: {}", why);
-                    }
-                }
-            }
-            if gpu.is_none() && config.gpu != Gpu::Venus {
-            let sys: std::sync::Arc<dyn gpu3d_amdgpu::Dev> = std::sync::Arc::new(gpu3d_amdgpu::System);
-            let build = self.image_set.as_ref().map(|s| s.build.clone());
-            let kernel = config.kernel.clone();
-            let choice = gpu3d_amdgpu::choose(
-                config.gpu == Gpu::ThreeD,
-                kgsl,
-                if kgsl { Err(String::new()) } else { gpu3d_amdgpu::node_check(&*sys, node) },
-                || {
-                    // the layout's read when it made one (an amdgpu host), else now
-                    let addon = addon_read.take().unwrap_or_else(|| {
-                        sidecar(&kernel, "gpuaddon", 64 << 20)
-                            .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
-                            .or_else(|| crate::addon::runtime_addon(&config.runtime, build.as_deref()))
-                    });
-                    let found =
-                        gpu3d_amdgpu::plugin_in_addon(addon.as_ref().map(|a| a.blob.as_slice()), build.as_deref());
-                    addon_read = Some(addon);
-                    found
-                },
-                || gpu3d_amdgpu::selftest::run(sys.clone(), node, gpu_log),
-            );
-            let fail = |why: String| {
-                if config.gpu == Gpu::ThreeD {
-                    loge!("gpu: no 3D: {}", why);
-                    return Err(BootFailed);
-                }
-                logi!("gpu: 2D only: {}", why);
-                Ok(())
-            };
-            match choice {
-                // the memfd from its offset 0 (mem.rs)
-                gpu3d_amdgpu::Choice::Kgsl => {
-                    match gpu3d::kgsl_open(m.fd, m.fd_phys, m.head + m.size, pool, phys + window, pool_bytes, gpu_log) {
-                        Ok(g) => gpu = Some(g),
-                        Err(why) if config.gpu == Gpu::ThreeD => {
-                            loge!("gpu: no 3D: {}", why);
-                            return Err(BootFailed);
-                        }
-                        Err(why) => logi!("gpu: 2D only: {}", why),
-                    }
-                }
-                gpu3d_amdgpu::Choice::Amdgpu(target) => {
-                    let opened = gpu3d::amdgpu_open(
-                        node,
+                // The guest's Metal and OpenGL ES are OneiOSMaliMetal.bundle and OneiOSMaliGL.bundle in the kernel's
+                // gpuaddon (addon.rs). Without them the kernel would still name both and every process would draw on
+                // the CPU with nothing in the boot log to say why, so keep 2D here and say it.
+                let build = self.image_set.as_ref().map(|s| s.build.clone());
+                let addon = addon_read.take().unwrap_or_else(|| {
+                    sidecar(&config.kernel, "gpuaddon", 64 << 20)
+                        .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
+                        .or_else(|| crate::addon::runtime_addon(&config.runtime, build.as_deref()))
+                });
+                let blob = addon.as_ref().map(|a| a.blob.as_slice());
+                let plugin = gpu3d_amdgpu::mali_plugin_in_addon(blob, build.as_deref());
+                let gl = gpu3d_amdgpu::mali_gl_in_addon(blob, build.as_deref());
+                addon_read = Some(addon);
+                match plugin {
+                    Err(why) => logi!("gpu: 2D only: venus: {}", why),
+                    Ok(_) => match gpu3d::venus_open(
                         m.fd,
                         m.fd_phys,
                         m.head + m.size,
@@ -755,14 +715,97 @@ impl Session {
                         phys + window,
                         pool_bytes,
                         gpu_log,
-                    );
-                    match opened {
-                        Err(why) => fail(why)?,
-                        Ok(_) if add_boot_arg(&mut config.boot_args, "oneios-gpu-amd=1").is_err() => {
-                            fail("no room in the boot arguments for oneios-gpu-amd=1".into())?
-                        }
+                    ) {
                         Ok(g) => {
-                            logi!(
+                            let _ = add_boot_arg(&mut config.boot_args, "oneios-gpu-mali=1");
+                            logi!("gpu: 3D on venus (Mali-G57): CAPSET_VENUS active; oneios-gpu-mali=1");
+                            match gl {
+                                // CoreAnimation's render server composites on OneiOSMaliGL (kernel
+                                // IOGLESBundleName, oneios-gpu-mali-gl=1); without it, CPU composition.
+                                Ok(_) if add_boot_arg(&mut config.boot_args, "oneios-gpu-mali-gl=1").is_ok() => {
+                                    logi!("gpu: OpenGL ES: OneiOSMaliGL from the gpuaddon; oneios-gpu-mali-gl=1")
+                                }
+                                Ok(_) => {
+                                    logi!("gpu: OpenGL ES: no room in the boot arguments for oneios-gpu-mali-gl=1")
+                                }
+                                Err(why) => logi!("gpu: OpenGL ES: {}: Metal alone, CPU composition", why),
+                            }
+                            gpu = Some(g);
+                        }
+                        Err(why) => {
+                            logi!("gpu: 2D only: venus: {}", why);
+                        }
+                    },
+                }
+            }
+            if gpu.is_none() && config.gpu != Gpu::Venus {
+                let sys: std::sync::Arc<dyn gpu3d_amdgpu::Dev> = std::sync::Arc::new(gpu3d_amdgpu::System);
+                let build = self.image_set.as_ref().map(|s| s.build.clone());
+                let kernel = config.kernel.clone();
+                let choice = gpu3d_amdgpu::choose(
+                    config.gpu == Gpu::ThreeD,
+                    kgsl,
+                    if kgsl { Err(String::new()) } else { gpu3d_amdgpu::node_check(&*sys, node) },
+                    || {
+                        // the layout's read when it made one (an amdgpu host), else now
+                        let addon = addon_read.take().unwrap_or_else(|| {
+                            sidecar(&kernel, "gpuaddon", 64 << 20)
+                                .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
+                                .or_else(|| crate::addon::runtime_addon(&config.runtime, build.as_deref()))
+                        });
+                        let found =
+                            gpu3d_amdgpu::plugin_in_addon(addon.as_ref().map(|a| a.blob.as_slice()), build.as_deref());
+                        addon_read = Some(addon);
+                        found
+                    },
+                    || gpu3d_amdgpu::selftest::run(sys.clone(), node, gpu_log),
+                );
+                let fail = |why: String| {
+                    if config.gpu == Gpu::ThreeD {
+                        loge!("gpu: no 3D: {}", why);
+                        return Err(BootFailed);
+                    }
+                    logi!("gpu: 2D only: {}", why);
+                    Ok(())
+                };
+                match choice {
+                    // the memfd from its offset 0 (mem.rs)
+                    gpu3d_amdgpu::Choice::Kgsl => {
+                        match gpu3d::kgsl_open(
+                            m.fd,
+                            m.fd_phys,
+                            m.head + m.size,
+                            pool,
+                            phys + window,
+                            pool_bytes,
+                            gpu_log,
+                        ) {
+                            Ok(g) => gpu = Some(g),
+                            Err(why) if config.gpu == Gpu::ThreeD => {
+                                loge!("gpu: no 3D: {}", why);
+                                return Err(BootFailed);
+                            }
+                            Err(why) => logi!("gpu: 2D only: {}", why),
+                        }
+                    }
+                    gpu3d_amdgpu::Choice::Amdgpu(target) => {
+                        let opened = gpu3d::amdgpu_open(
+                            node,
+                            m.fd,
+                            m.fd_phys,
+                            m.head + m.size,
+                            pool,
+                            phys + window,
+                            pool_bytes,
+                            gpu_log,
+                        );
+                        match opened {
+                            Err(why) => fail(why)?,
+                            Ok(_) if add_boot_arg(&mut config.boot_args, "oneios-gpu-amd=1").is_err() => {
+                                fail("no room in the boot arguments for oneios-gpu-amd=1".into())?
+                            }
+                            Ok(g) => {
+                                logi!(
                                 "gpu: 3D on amdgpu ({}): the gpuaddon's {} plug-in ({}) and the self-test passed; {}",
                                 node,
                                 gpu3d_amdgpu::PLUGIN,
@@ -773,11 +816,11 @@ impl Session {
                                     "the command line's oneios-gpu-amd= is kept"
                                 }
                             );
-                            // OpenGL ES for CoreAnimation (docs/a56-gpu.md 4a): when the same gpuaddon carries the
-                            // A56's GL bundle, the kernel names it for every process (oneios-gpu-amd-gl=1) and the
-                            // render server composites on it; without it, CPU composition as before.
-                            let addon = addon_read.as_ref().and_then(|a| a.as_ref().map(|a| a.blob.as_slice()));
-                            match gpu3d_amdgpu::gl_in_addon(addon, build.as_deref()) {
+                                // OpenGL ES for CoreAnimation (docs/a56-gpu.md 4a): when the same gpuaddon carries the
+                                // A56's GL bundle, the kernel names it for every process (oneios-gpu-amd-gl=1) and the
+                                // render server composites on it; without it, CPU composition as before.
+                                let addon = addon_read.as_ref().and_then(|a| a.as_ref().map(|a| a.blob.as_slice()));
+                                match gpu3d_amdgpu::gl_in_addon(addon, build.as_deref()) {
                                 // a kernel that does not read the switch (an A56 kernel before 5966e71ce2aa) would
                                 // name no GL driver for SpringBoard, whose CoreImage then needs the fixup: no GL
                                 Ok(_) if !gpu3d_amdgpu::kernel_knows_gl(&image) => logi!(
@@ -800,12 +843,12 @@ impl Session {
                                 Ok(_) => logi!("gpu: OpenGL ES: no room in the boot arguments for oneios-gpu-amd-gl=1"),
                                 Err(why) => logi!("gpu: OpenGL ES: {}: Metal alone, CPU composition", why),
                             }
-                            gpu = Some(g);
+                                gpu = Some(g);
+                            }
                         }
                     }
+                    gpu3d_amdgpu::Choice::TwoD(why) | gpu3d_amdgpu::Choice::Refuse(why) => fail(why)?,
                 }
-                gpu3d_amdgpu::Choice::TwoD(why) | gpu3d_amdgpu::Choice::Refuse(why) => fail(why)?,
-            }
             }
         }
         let have_3d = gpu.is_some();

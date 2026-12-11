@@ -155,12 +155,11 @@ const UDMABUF_CREATE: u32 = iow(b'u', 0x42, size_of::<UdmabufCreate>());
 const BUFFER_SIZE: u64 = 1024 * 1024;
 
 type PfnVkGetInstanceProcAddr = unsafe extern "C" fn(VkInstance, *const c_char) -> *mut c_void;
-type PfnVkCreateInstance = unsafe extern "C" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult;
+type PfnVkCreateInstance =
+    unsafe extern "C" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult;
 type PfnVkDestroyInstance = unsafe extern "C" fn(VkInstance, *const c_void);
-type PfnVkEnumeratePhysicalDevices =
-    unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult;
-type PfnVkGetPhysicalDeviceProperties =
-    unsafe extern "C" fn(VkPhysicalDevice, *mut VkPhysicalDeviceProperties);
+type PfnVkEnumeratePhysicalDevices = unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult;
+type PfnVkGetPhysicalDeviceProperties = unsafe extern "C" fn(VkPhysicalDevice, *mut VkPhysicalDeviceProperties);
 type PfnVkEnumerateDeviceExtensionProperties =
     unsafe extern "C" fn(VkPhysicalDevice, *const c_char, *mut u32, *mut VkExtensionProperties) -> VkResult;
 type PfnVkGetPhysicalDeviceQueueFamilyProperties =
@@ -214,11 +213,7 @@ fn load_vk_lib() -> Result<(*mut c_void, PfnVkGetInstanceProcAddr), String> {
     Err("could not dlopen libvulkan.so or libvulkan.so.1".to_owned())
 }
 
-fn proc_inst<T: Copy>(
-    get_proc: PfnVkGetInstanceProcAddr,
-    inst: VkInstance,
-    name: &CStr,
-) -> Result<T, String> {
+fn proc_inst<T: Copy>(get_proc: PfnVkGetInstanceProcAddr, inst: VkInstance, name: &CStr) -> Result<T, String> {
     // SAFETY: `get_proc` is valid and `name` is NUL-terminated.
     let p = unsafe { get_proc(inst, name.as_ptr()) };
     if p.is_null() {
@@ -228,11 +223,7 @@ fn proc_inst<T: Copy>(
     Ok(unsafe { std::mem::transmute_copy(&p) })
 }
 
-fn proc_dev<T: Copy>(
-    get_proc: PfnVkGetDeviceProcAddr,
-    dev: VkDevice,
-    name: &CStr,
-) -> Result<T, String> {
+fn proc_dev<T: Copy>(get_proc: PfnVkGetDeviceProcAddr, dev: VkDevice, name: &CStr) -> Result<T, String> {
     // SAFETY: `get_proc` is valid and `name` is NUL-terminated.
     let p = unsafe { get_proc(dev, name.as_ptr()) };
     if p.is_null() {
@@ -296,10 +287,8 @@ fn run() -> Result<(), String> {
     }
 
     let destroy_inst: PfnVkDestroyInstance = proc_inst(get_inst_proc, inst, c"vkDestroyInstance")?;
-    let enum_phys: PfnVkEnumeratePhysicalDevices =
-        proc_inst(get_inst_proc, inst, c"vkEnumeratePhysicalDevices")?;
-    let get_props: PfnVkGetPhysicalDeviceProperties =
-        proc_inst(get_inst_proc, inst, c"vkGetPhysicalDeviceProperties")?;
+    let enum_phys: PfnVkEnumeratePhysicalDevices = proc_inst(get_inst_proc, inst, c"vkEnumeratePhysicalDevices")?;
+    let get_props: PfnVkGetPhysicalDeviceProperties = proc_inst(get_inst_proc, inst, c"vkGetPhysicalDeviceProperties")?;
     let enum_ext: PfnVkEnumerateDeviceExtensionProperties =
         proc_inst(get_inst_proc, inst, c"vkEnumerateDeviceExtensionProperties")?;
     let get_qfam: PfnVkGetPhysicalDeviceQueueFamilyProperties =
@@ -345,10 +334,7 @@ fn run() -> Result<(), String> {
     let mut ext_count = 0u32;
     // SAFETY: querying device extension count.
     unsafe { enum_ext(phys, ptr::null(), &mut ext_count, ptr::null_mut()) };
-    let mut exts = vec![
-        VkExtensionProperties { extension_name: [0; 256], spec_version: 0 };
-        ext_count as usize
-    ];
+    let mut exts = vec![VkExtensionProperties { extension_name: [0; 256], spec_version: 0 }; ext_count as usize];
     // SAFETY: `exts` has `ext_count` slots.
     unsafe { enum_ext(phys, ptr::null(), &mut ext_count, exts.as_mut_ptr()) };
     let mut has_ext_mem_fd = false;
@@ -371,10 +357,7 @@ fn run() -> Result<(), String> {
     let mut qfams = vec![VkQueueFamilyProperties::default(); qcount as usize];
     // SAFETY: `qfams` has `qcount` slots.
     unsafe { get_qfam(phys, &mut qcount, qfams.as_mut_ptr()) };
-    let qidx = qfams
-        .iter()
-        .position(|q| (q.queue_flags & VK_QUEUE_GRAPHICS_BIT) != 0)
-        .unwrap_or(0) as u32;
+    let qidx = qfams.iter().position(|q| (q.queue_flags & VK_QUEUE_GRAPHICS_BIT) != 0).unwrap_or(0) as u32;
 
     let mut enable_exts: Vec<*const c_char> = Vec::new();
     if has_ext_mem_fd {

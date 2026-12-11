@@ -55,13 +55,7 @@ extern "C" {
         out_map_ptr: *mut *mut c_void,
         out_fd_offset: *mut u64,
     ) -> bool;
-    pub fn vkr_renderer_import_resource(
-        ctx_id: u32,
-        res_id: u32,
-        fd_type: u32,
-        fd: c_int,
-        size: u64,
-    ) -> bool;
+    pub fn vkr_renderer_import_resource(ctx_id: u32, res_id: u32, fd_type: u32, fd: c_int, size: u64) -> bool;
     pub fn vkr_renderer_destroy_resource(ctx_id: u32, res_id: u32);
 }
 

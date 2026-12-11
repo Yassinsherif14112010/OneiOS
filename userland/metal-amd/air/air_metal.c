@@ -56,6 +56,10 @@
 /* the A56's screen (K3): the guest Mesa stage's radeonsi over the virtio amdgpu context */
 #include "oneios_radeonsi_screen.h"
 #endif
+#ifdef ONEIOS_AIR_MALI
+/* the A07's screen: zink over the Venus ICD (userland/metal-mali) */
+#include "oneios_mali_screen.h"
+#endif
 /* for rwa_texture_from_surface and rwa_texture_from_buffer: a resource over memory somebody
  * else allocated is a winsys_handle, and the layout this library asks for is linear. */
 #include "frontend/winsys_handle.h"
@@ -661,6 +665,21 @@ rwa_device_open(char *why, size_t why_size)
       if (!device->screen) {
          say(why, why_size, "%s",
              reason[0] ? reason : "no radeonsi screen");
+         goto fail;
+      }
+   }
+#elif defined(ONEIOS_AIR_MALI)
+   if (!software) {
+      /* OneiOS (the Galaxy A07): the Mali-G57 through zink over the co-located Venus ICD
+       * (userland/metal-mali/oneios_mali_screen.c): the ICD is the guest Mesa Venus driver, which
+       * reaches the phone's Mali Vulkan through hosted XNU's CAPSET_VENUS tunnel. A NULL comes with
+       * its sentence (no ICD beside this library, no Venus capset, ...).
+       */
+      char reason[256] = { 0 };
+      device->screen = oneios_mali_screen_create(reason, sizeof(reason));
+      if (!device->screen) {
+         say(why, why_size, "%s",
+             reason[0] ? reason : "no Mali (zink/Venus) screen");
          goto fail;
       }
    }

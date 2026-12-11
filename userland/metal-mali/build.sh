@@ -1,5 +1,6 @@
 #!/bin/bash
-# Phase 4A/4B: Cross-build Mesa Venus (libvulkan_virtio.dylib) + Zink Gallium screen
+# Phase 4A/4B: Cross-build Mesa Venus (libvulkan_virtio.dylib), OpenGL ES
+# (OneiOSMaliGL.bundle over Zink), and Metal (OneiOSMaliMetal.bundle + libOneiOSMaliAir.dylib)
 # for iOS 16.5 (20F66, iPhone10,3, arm64-apple-ios16.5) on Galaxy A07 (Mali-G57 MC2).
 #
 # Runs on macOS (Xcode iPhoneOS SDK) with zero Apple IPSW required.
@@ -11,6 +12,7 @@ OUT=${METAL_MALI_OUT:-$ROOT/out/metal-mali}
 EXT=${ONEIOS_EXTERNAL:-$ROOT/external}
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN)}
 MESA_PIN=cecc0e96d7193c72356a31abb0cc589e4fc0415e
+TARGET_ID="iPhone10,3 20F66"
 
 SRC=$OUT/mesa
 BUILD=$OUT/build-ios
@@ -38,9 +40,22 @@ rm -rf "$SRC"
 git clone -q --shared --no-checkout "$EXT/mesa-droidvm" "$SRC"
 git -C "$SRC" checkout -q "$MESA_PIN"
 
-# 1. Inject vn_renderer_darwin.c + DroidVMVirtgpuABI.h into Mesa's Venus ICD
+# 1. Inject Venus ICD, AIR compiler frontend, and OneiOSMaliGL frontend into Mesa
 cp "$HERE/vn_renderer_darwin.c" "$SRC/src/virtio/vulkan/vn_renderer_darwin.c"
 cp "$HERE/DroidVMVirtgpuABI.h" "$SRC/src/virtio/vulkan/DroidVMVirtgpuABI.h"
+
+mkdir -p "$SRC/src/compiler/air"
+cp "$ROOT"/userland/metal-amd/air/*.c "$ROOT"/userland/metal-amd/air/*.h "$ROOT/userland/metal-amd/air/meson.build" "$SRC/src/compiler/air/"
+git -C "$SRC" apply "$ROOT/userland/metal-amd/patches/mesa/5001-air-frontend.patch"
+
+mkdir -p "$SRC/src/gallium/targets/oneios-gl"
+(cd "$ROOT/userland/metal-amd/gl" && tar cf - --exclude=build.sh --exclude=host-test.sh --exclude=patches --exclude=NOTICE .) |
+  tar xf - -C "$SRC/src/gallium/targets/oneios-gl"
+cp "$HERE/oneios_mali_screen.c" "$HERE/oneios_mali_screen.h" "$SRC/src/gallium/targets/oneios-gl/"
+git -C "$SRC" apply "$ROOT/userland/metal-amd/gl/patches/mesa/5101-oneios-gl-target.patch"
+
+mkdir -p "$SRC/src/gallium/targets/air-metal"
+cp "$HERE/oneios_mali_screen.c" "$HERE/oneios_mali_screen.h" "$SRC/src/gallium/targets/air-metal/"
 
 python3 - "$SRC" <<'PY'
 import pathlib, sys
@@ -90,8 +105,6 @@ m = m.replace(
 )
 mb.write_text(m)
 
-# (top-level meson.build needs no patch: with_virtio_vk only depends on -Dvulkan-drivers)
-
 # Patch zink_screen.c to load @loader_path/libvulkan_virtio.dylib instead of MoltenVK on Darwin
 zs = src / "src/gallium/drivers/zink/zink_screen.c"
 z = zs.read_text()
@@ -107,8 +120,7 @@ z = z.replace(
 )
 zs.write_text(z)
 
-# Zink's Darwin branch demands a MoltenVK SDK. Our zink talks to the Venus ICD
-# instead, so only take that branch when the user actually passed moltenvk-dir.
+# Zink's Darwin branch demands a MoltenVK SDK. Our zink talks to the Venus ICD instead.
 zm = src / "src/gallium/drivers/zink/meson.build"
 zmtext = zm.read_text()
 old = "if host_machine.system() == 'darwin'\n"
@@ -119,7 +131,74 @@ zmtext = zmtext.replace(
     1,
 )
 zm.write_text(zmtext)
-print("Patched Mesa Venus + Zink cleanly for arm64-apple-ios16.5")
+
+# Add oneios-air / oneios-air-screen options and target for libOneiOSMaliAir.dylib
+opt = src / "meson.options"
+opt.write_text(opt.read_text() + """
+option(
+  'oneios-air',
+  type : 'boolean',
+  value : false,
+  description : 'OneiOS: build AIR Metal compiler library target',
+)
+option(
+  'oneios-air-screen',
+  type : 'combo',
+  value : 'none',
+  choices : ['none', 'zink'],
+  description : 'OneiOS: Gallium screen for air-metal',
+)
+""")
+
+top = src / "meson.build"
+t = top.read_text()
+anchor = "with_gfx_compute = [\n"
+assert anchor in t
+t = t.replace(anchor, anchor + "  get_option('oneios-air'),\n", 1)
+top.write_text(t)
+
+gm = src / "src/gallium/meson.build"
+gm.write_text(gm.read_text() + """
+if get_option('oneios-air') and fs.is_dir('../compiler/air')
+  subdir('targets/air-metal')
+endif
+""")
+
+(src / "src/gallium/targets/air-metal/meson.build").write_text("""
+air_metal_c_args = []
+air_metal_sources = files('../../../compiler/air/air_metal.c')
+air_metal_incs = [
+  include_directories('.'),
+  inc_include, inc_src, inc_gallium, inc_gallium_aux,
+  inc_gallium_winsys_sw, inc_gallium_winsys, inc_gallium_drivers,
+]
+air_metal_deps = [dep_m, dep_thread, idep_air, idep_nir, idep_mesautil, idep_xmlconfig, driver_softpipe]
+air_metal_link_args = []
+if get_option('oneios-air-screen') == 'zink'
+  if not with_gallium_zink
+    error('oneios-air-screen=zink needs zink in -Dgallium-drivers')
+  endif
+  air_metal_c_args += '-DONEIOS_AIR_MALI=1'
+  air_metal_sources += files('oneios_mali_screen.c')
+  air_metal_deps += driver_zink
+endif
+if host_machine.system() == 'darwin'
+  air_metal_link_args += '-Wl,-install_name,@loader_path/libOneiOSMaliAir.dylib'
+endif
+
+libair_metal = shared_library(
+  'OneiOSMaliAir',
+  air_metal_sources,
+  c_args : air_metal_c_args,
+  include_directories : air_metal_incs,
+  dependencies : air_metal_deps,
+  link_with : [libgallium, libgalliumvl_stub, libws_null],
+  link_args : air_metal_link_args,
+  build_by_default : false,
+  install : false,
+)
+""")
+print("Patched Mesa Venus + Zink + AIR Metal + OneiOS GL cleanly for arm64-apple-ios16.5")
 PY
 
 # 2. Generate Meson cross-file for arm64-apple-ios16.5
@@ -150,12 +229,13 @@ c_link_args = ['-arch', 'arm64', '-isysroot', '$SDK', '-miphoneos-version-min=16
 cpp_link_args = ['-arch', 'arm64', '-isysroot', '$SDK', '-miphoneos-version-min=16.5']
 EOF
 
-# 3. Configure & build Mesa Venus ICD (libvulkan_virtio.dylib) + Zink
+# 3. Configure & build Venus ICD, OneiOSMaliGL.bin, and libOneiOSMaliAir.dylib
 rm -rf "$BUILD"
 meson setup "$BUILD" "$SRC" --cross-file "$CROSS" --wrap-mode=default \
   -Dbuildtype=release -Db_ndebug=true \
   -Dvulkan-drivers=virtio \
   -Dgallium-drivers=zink,softpipe \
+  -Doneios-air=true -Doneios-air-screen=zink \
   -Dplatforms= -Dglx=disabled -Degl=disabled -Dgbm=disabled \
   -Dopengl=false -Dgles1=disabled -Dgles2=enabled \
   -Dllvm=disabled -Dzstd=disabled -Dexpat=disabled -Dxmlconfig=disabled \
@@ -164,23 +244,21 @@ meson setup "$BUILD" "$SRC" --cross-file "$CROSS" --wrap-mode=default \
   -Dvulkan-layers= -Dvideo-codecs= -Dtools= -Dbuild-tests=false -Dperfetto=false \
   -Dglvnd=disabled
 
-ninja -C "$BUILD" -j "$JOBS" src/virtio/vulkan/libvulkan_virtio.dylib
+ninja -C "$BUILD" -j "$JOBS" \
+  src/virtio/vulkan/libvulkan_virtio.dylib \
+  src/gallium/targets/oneios-gl/OneiOSRadeonGL.bin \
+  src/gallium/targets/air-metal/libOneiOSMaliAir.dylib
 
 install -m 755 "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" "$DEST/libvulkan_virtio.dylib"
+"$STRIP" -x "$DEST/libvulkan_virtio.dylib"
 codesign --force --sign - "$DEST/libvulkan_virtio.dylib"
-file "$DEST/libvulkan_virtio.dylib"
-otool -L "$DEST/libvulkan_virtio.dylib"
-# Mesa's generated entrypoint tables declare every Vulkan command weak and rely on missing ones resolving to
-# NULL. Mach-O needs -Wl,-undefined,dynamic_lookup for that; keep the remaining list to the expected sets.
-# nm -u also prints normal imports (libSystem, IOKit), so ask nm -m for the symbols whose library ordinal is
-# dynamic lookup: those are the ones that become NULL at run time. A normal import always names its library.
-say "remaining dynamically looked up symbols:"
+
 UNRESOLVED=$(xcrun nm -m "$DEST/libvulkan_virtio.dylib" \
   | grep '(undefined)' | grep -v '(from ' \
   | sed -E 's/^.*external //' | awk '{print $1}' || true)
 printf '%s\n' "$UNRESOLVED" | sed '/^$/d' | sort > "$OUT/undefined.txt"
 UNRESOLVED_COUNT=$(sed '/^$/d' "$OUT/undefined.txt" | wc -l | tr -d ' ')
-echo "metal-mali: $UNRESOLVED_COUNT dynamically looked up symbols ($OUT/undefined.txt)"
+echo "metal-mali: $UNRESOLVED_COUNT dynamically looked up symbols in libvulkan_virtio.dylib"
 if [ "$UNRESOLVED_COUNT" -eq 0 ]; then
   echo "metal-mali: no dynamically looked up symbols; did -Wl,-undefined,dynamic_lookup apply?" >&2
   exit 1
@@ -189,5 +267,113 @@ if grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | grep -q .; then
   echo "metal-mali: unexpected dynamically looked up symbols above" >&2
   exit 1
 fi
-ls -lh "$DEST/libvulkan_virtio.dylib"
-say "SUCCESS: libvulkan_virtio.dylib built for arm64-apple-ios16.5!"
+
+# 4. Synthesize local Metal.tbd with private _MTLDevice so OneiOSMaliMetal can subclass it
+SDK_TBD=$OUT/sdk-tbd
+rm -rf "$SDK_TBD"
+mkdir -p "$SDK_TBD/Metal.framework"
+python3 - "$SDK/System/Library/Frameworks/Metal.framework/Metal.tbd" "$SDK_TBD/Metal.framework/Metal.tbd" <<'PY'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+assert "objc-classes:" in src, "unexpected Metal.tbd format"
+# Insert _MTLDevice into every objc-classes list (handles inline `[ A, B ]` or multiline `- A`)
+lines = src.splitlines()
+out = []
+for i, line in enumerate(lines):
+    if "objc-classes:" in line and "[" in line:
+        line = line.replace("[", "[ _MTLDevice,", 1)
+    elif line.strip() == "objc-classes:":
+        out.append(line)
+        out.append("      - _MTLDevice")
+        continue
+    out.append(line)
+pathlib.Path(sys.argv[2]).write_text("\n".join(out) + "\n")
+print("Patched local Metal.tbd with _MTLDevice")
+PY
+
+# 5. Prepare ObjC Metal driver sources for OneiOSMaliMetal and compile bundle
+PLUG_SRC=$OUT/plugin-src
+rm -rf "$PLUG_SRC"
+mkdir -p "$PLUG_SRC"
+cp "$ROOT/userland/metal-amd/plugin/redwoodmetal.m" "$ROOT/userland/metal-amd/plugin/m2m.h" \
+   "$ROOT/userland/metal-amd/plugin/redwood_drawable.h" "$ROOT/userland/metal-amd/plugin/metal_argument_indices.h" \
+   "$PLUG_SRC/"
+python3 - "$PLUG_SRC/redwoodmetal.m" "$PLUG_SRC/m2m.h" <<'PY'
+import pathlib, sys
+rm = pathlib.Path(sys.argv[1])
+t = rm.read_text()
+t = t.replace("OneiOSRadeonMetalDevice", "OneiOSMaliMetalDevice")
+t = t.replace("OneiOSRadeonMetal", "OneiOSMaliMetal")
+t = t.replace("libOneiOSRadeonAir.dylib", "libOneiOSMaliAir.dylib")
+rm.write_text(t)
+
+m2m = pathlib.Path(sys.argv[2])
+m2m.write_text(m2m.read_text().replace("com.oneios.radeonmetal", "com.oneios.malimetal"))
+PY
+
+# Locate oneios-tool (built in CI or already present)
+ONEIOS_TOOL=${ONEIOS_TOOL:-}
+if [ -z "$ONEIOS_TOOL" ]; then
+  if [ -x "$ROOT/tools/oneios-tool/target/release/oneios-tool" ]; then
+    ONEIOS_TOOL="$ROOT/tools/oneios-tool/target/release/oneios-tool"
+  fi
+fi
+
+# 6. Assemble OneiOSMaliGL.bundle
+GL_BUNDLE=$DEST/OneiOSMaliGL.bundle
+rm -rf "$GL_BUNDLE"
+mkdir -p "$GL_BUNDLE"
+python3 - "$ROOT/userland/metal-amd/gl/plugin/Info.plist" "$GL_BUNDLE/Info.plist" <<'PY'
+import pathlib, sys
+t = pathlib.Path(sys.argv[1]).read_text()
+t = t.replace("OneiOSRadeonGL", "OneiOSMaliGL").replace("com.oneios.radeongl", "com.oneios.maligl")
+pathlib.Path(sys.argv[2]).write_text(t)
+PY
+printf '%s\n' "$TARGET_ID" > "$GL_BUNDLE/oneios-target"
+cp "$BUILD/src/gallium/targets/oneios-gl/OneiOSRadeonGL.bin" "$GL_BUNDLE/OneiOSMaliGL"
+"$STRIP" -x "$GL_BUNDLE/OneiOSMaliGL"
+cp "$DEST/libvulkan_virtio.dylib" "$GL_BUNDLE/libvulkan_virtio.dylib"
+
+# 7. Assemble OneiOSMaliMetal.bundle
+METAL_BUNDLE=$DEST/OneiOSMaliMetal.bundle
+rm -rf "$METAL_BUNDLE"
+mkdir -p "$METAL_BUNDLE"
+python3 - "$ROOT/userland/metal-amd/plugin/metal_plugin.plist" "$METAL_BUNDLE/Info.plist" <<'PY'
+import pathlib, sys
+t = pathlib.Path(sys.argv[1]).read_text()
+t = t.replace("OneiOSRadeonMetalDevice", "OneiOSMaliMetalDevice")
+t = t.replace("OneiOSRadeonMetal", "OneiOSMaliMetal")
+t = t.replace("com.oneios.radeonmetal", "com.oneios.malimetal")
+pathlib.Path(sys.argv[2]).write_text(t)
+PY
+printf '%s\n' "$TARGET_ID" > "$METAL_BUNDLE/oneios-target"
+
+"$CC" -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.5 \
+  -F "$SDK_TBD" -O2 -g -fno-objc-arc -Wall -Wno-unused-function -Wno-deprecated-declarations \
+  -Wno-unguarded-availability-new -bundle -Wl,-fixup_chains \
+  -framework Foundation -framework IOKit -framework Metal -framework IOSurface -lobjc \
+  -o "$METAL_BUNDLE/OneiOSMaliMetal" "$PLUG_SRC/redwoodmetal.m"
+"$STRIP" -x "$METAL_BUNDLE/OneiOSMaliMetal"
+
+cp "$BUILD/src/gallium/targets/air-metal/libOneiOSMaliAir.dylib" "$METAL_BUNDLE/libOneiOSMaliAir.dylib"
+"$STRIP" -x "$METAL_BUNDLE/libOneiOSMaliAir.dylib"
+cp "$DEST/libvulkan_virtio.dylib" "$METAL_BUNDLE/libvulkan_virtio.dylib"
+
+if [ -n "$ONEIOS_TOOL" ]; then
+  for f in "$GL_BUNDLE/OneiOSMaliGL" "$GL_BUNDLE/libvulkan_virtio.dylib" \
+           "$METAL_BUNDLE/OneiOSMaliMetal" "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$METAL_BUNDLE/libvulkan_virtio.dylib"; do
+    "$ONEIOS_TOOL" ios sign "$f"
+  done
+  "$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk --local "$METAL_BUNDLE/libOneiOSMaliAir.dylib" \
+    "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$GL_BUNDLE/OneiOSMaliGL" | tee "$DEST/OneiOSMali.check.txt"
+  otool -L "$METAL_BUNDLE/OneiOSMaliMetal" | tee -a "$DEST/OneiOSMali.check.txt"
+  "$ONEIOS_TOOL" ios addon "$DEST/OneiOSMaliMetal.gpuaddon" --metal "$METAL_BUNDLE" --gl "$GL_BUNDLE"
+else
+  for f in "$GL_BUNDLE/OneiOSMaliGL" "$GL_BUNDLE/libvulkan_virtio.dylib" \
+           "$METAL_BUNDLE/OneiOSMaliMetal" "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$METAL_BUNDLE/libvulkan_virtio.dylib"; do
+    codesign --force --sign - "$f"
+  done
+fi
+
+ls -lh "$GL_BUNDLE" "$METAL_BUNDLE" "$DEST"/OneiOSMaliMetal.gpuaddon* 2>/dev/null || true
+say "SUCCESS: Mali-G57 GL, Metal, and gpuaddon built for arm64-apple-ios16.5!"

@@ -48,6 +48,12 @@
 #ifndef ONEIOS_GL_RADEONSI
 #define ONEIOS_GL_RADEONSI 0
 #endif
+#ifndef ONEIOS_GL_MALI
+#define ONEIOS_GL_MALI 0
+#endif
+#if ONEIOS_GL_MALI
+#include "oneios_mali_screen.h"
+#endif
 
 struct ngl_ctx {
 	struct st_context *st;
@@ -102,6 +108,8 @@ ngl_version(void)
 	return "OneiOSRadeonGL (Mesa " ONEIOS_GL_MESA_VERSION ", "
 #if ONEIOS_GL_RADEONSI
 	    "radeonsi through oneios_radeonsi_screen_create"
+#elif ONEIOS_GL_MALI
+	    "zink over the Venus ICD through oneios_mali_screen_create"
 #else
 	    "no GPU screen in this build"
 #endif
@@ -176,6 +184,11 @@ ngl_init(void)
 #if ONEIOS_GL_RADEONSI
 		if (!ngl_env_on("ONEIOS_GL_SOFTPIPE_ONLY", false)) {
 			screen = oneios_radeonsi_screen_create(why, sizeof(why));
+		}
+#elif ONEIOS_GL_MALI
+		/* the A07's Mali-G57: zink over the co-located Venus ICD (userland/metal-mali) */
+		if (!ngl_env_on("ONEIOS_GL_SOFTPIPE_ONLY", false)) {
+			screen = oneios_mali_screen_create(why, sizeof(why));
 		}
 #else
 		snprintf(why, sizeof(why), "this OneiOSRadeonGL was built without radeonsi (softpipe-only Mesa)");

@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'userland/metal-mali/**'
+      - 'userland/metal-amd/gl/**'
+      - 'userland/metal-amd/air/**'
+      - 'tools/oneios-tool/crates/oneios-ios/src/metal.rs'
       - '.github/workflows/a07-mali-guest.yml'
   workflow_dispatch:
 
@@ -16,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Restore executable bits
-        run: chmod +x userland/metal-mali/build.sh
+        run: git grep -zIl -e '^#!' | xargs -0 -r chmod +x
 
       - name: Install build tools (ninja, bison, flex, meson, mako, pyyaml)
         run: |
@@ -27,17 +30,25 @@ jobs:
           echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH"
 
-      - name: Build libvulkan_virtio.dylib (Mesa Venus ICD) for arm64-apple-ios16.5
+      - name: Build oneios-tool (for iOS Mach-O signing, checks, and NGPUADD2 packing)
+        run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
+
+      - name: Build libvulkan_virtio.dylib, OneiOSMaliGL.bundle, OneiOSMaliMetal.bundle, and gpuaddon
         env:
           JOBS: '4'
         run: |
           set -euo pipefail
-          ./userland/metal-mali/build.sh
+          ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool" ./userland/metal-mali/build.sh
 
-      - name: Upload A07 iOS 16.5 Venus ICD artifact
+      - name: Upload A07 iOS 16.5 Mali GPU artifacts
         uses: actions/upload-artifact@v4
         with:
           name: a07-mali-guest-20F66
           path: |
             out/metal-mali/ios/libvulkan_virtio.dylib
+            out/metal-mali/ios/OneiOSMaliGL.bundle
+            out/metal-mali/ios/OneiOSMaliMetal.bundle
+            out/metal-mali/ios/OneiOSMaliMetal.gpuaddon
+            out/metal-mali/ios/OneiOSMaliMetal.gpuaddon.cdhashes
+            out/metal-mali/ios/OneiOSMali.check.txt
           if-no-files-found: error

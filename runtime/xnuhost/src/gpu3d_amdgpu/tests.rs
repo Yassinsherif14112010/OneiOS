@@ -1241,6 +1241,54 @@ fn the_gl_bundle_is_found_in_the_gpuaddon_beside_the_metal_plugin() {
     );
 }
 
+#[test]
+fn the_mali_plugin_and_gl_bundle_are_found_in_the_gpuaddon() {
+    // the A07's pair (userland/metal-mali): addons/OneiOSMaliMetal.bundle and OneiOSMaliGL.bundle with their
+    // executables and oneios-target lines, packed by oneios-tool ios gpuaddon BUNDLE OUT --gl GLBUNDLE
+    let both = addon(&[
+        ("addons/OneiOSMaliMetal.bundle/Info.plist", b"<plist/>"),
+        ("addons/OneiOSMaliMetal.bundle/OneiOSMaliMetal", b"\xcf\xfa\xed\xfe"),
+        ("addons/OneiOSMaliMetal.bundle/libOneiOSRadeonAir.dylib", b"\xcf\xfa\xed\xfe"),
+        ("addons/OneiOSMaliMetal.bundle/libvulkan_virtio.dylib", b"\xcf\xfa\xed\xfe"),
+        ("addons/OneiOSMaliMetal.bundle/oneios-target", b"iPhone10,3 20F66\n"),
+        ("addons/OneiOSMaliMetal.publish", b"1\n"),
+        ("addons/OneiOSMaliGL.bundle/Info.plist", b"<plist/>"),
+        ("addons/OneiOSMaliGL.bundle/OneiOSMaliGL", b"\xcf\xfa\xed\xfe"),
+        ("addons/OneiOSMaliGL.bundle/libvulkan_virtio.dylib", b"\xcf\xfa\xed\xfe"),
+        ("addons/OneiOSMaliGL.bundle/oneios-target", b"iPhone10,3 20F66\n"),
+    ]);
+    assert_eq!(
+        mali_plugin_in_addon(Some(&both), Some("20F66")).unwrap(),
+        Plugin { target: "iPhone10,3 20F66".into(), files: 5 }
+    );
+    assert_eq!(
+        mali_gl_in_addon(Some(&both), Some("20F66")).unwrap(),
+        Plugin { target: "iPhone10,3 20F66".into(), files: 4 }
+    );
+    // the A56's names do not answer for the A07's, and the A07's do not answer for the A56's
+    assert_eq!(
+        plugin_in_addon(Some(&both), Some("20F66")).unwrap_err(),
+        "the gpuaddon has no OneiOSRadeonMetal plug-in (the A56's Metal)"
+    );
+    let metal_only = addon(&[(EXE, b"x"), (TARGET, b"iPhone10,3 20F66\n")]);
+    assert_eq!(
+        mali_plugin_in_addon(Some(&metal_only), Some("20F66")).unwrap_err(),
+        "the gpuaddon has no OneiOSMaliMetal plug-in (the A07's Mali Metal)"
+    );
+    assert_eq!(
+        mali_plugin_in_addon(None, None).unwrap_err(),
+        "the kernel has no gpuaddon sidecar, so no OneiOSMaliMetal plug-in (the A07's Mali Metal)"
+    );
+    assert_eq!(
+        mali_gl_in_addon(Some(&metal_only), Some("20F66")).unwrap_err(),
+        "the gpuaddon has no OneiOSMaliGL plug-in (the A07's Mali OpenGL ES)"
+    );
+    assert_eq!(
+        mali_plugin_in_addon(Some(&both), Some("24A446")).unwrap_err(),
+        "the OneiOSMaliMetal plug-in is for \"iPhone10,3 20F66\", the image set is build 24A446"
+    );
+}
+
 /// The A56's OpenGL ES is offered only to a kernel that reads oneios-gpu-amd-gl (5966e71ce2aa on): on the pinned
 /// 181d8bf2d60a SpringBoard would find no GL driver with the CoreImage fixup left out.
 #[test]

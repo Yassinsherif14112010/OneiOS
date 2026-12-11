@@ -57,6 +57,16 @@ if with_gallium_radeonsi and fs.exists('../oneios-radeonsi/oneios_radeonsi.c')
                idep_xmlconfig]
 endif
 
+# Mali (userland/metal-mali, docs/a07-gpu.md): the A07's screen is zink over the Venus ICD, oneios_mali_screen.c
+# copied beside this file; the A56 (no such file) is unchanged. zink needs its driver, and its screen comes with it.
+ogl_mali = files()
+if with_gallium_zink and fs.exists('oneios_mali_screen.c')
+  ogl_mali = files('oneios_mali_screen.c')
+  ogl_c_args += '-DONEIOS_GL_MALI=1'
+  ogl_deps += driver_zink
+  ogl_inc += include_directories('.')
+endif
+
 ogl_link_with = [libmesa, libgallium, libglapi, libgalliumvl_stub, libws_null]
 
 if host_machine.system() == 'darwin'
@@ -66,7 +76,7 @@ if host_machine.system() == 'darwin'
   # that import dyld_stub_binder, which iOS 16's shared cache does not export (NegroniGL's finding on 20H392).
   oneios_gl_bundle = shared_module(
     'OneiOSRadeonGL',
-    ogl_core_src, ogl_plugin_src, ogl_gli_c, ogl_gld[0], ogl_k3, ogl_gen_h,
+    ogl_core_src, ogl_plugin_src, ogl_gli_c, ogl_gld[0], ogl_k3, ogl_mali, ogl_gen_h,
     name_prefix : '',
     name_suffix : 'bin',
     gnu_symbol_visibility : 'hidden',
@@ -94,7 +104,7 @@ else
   # the host test: the same sources, the plug-in's GLI entries called as EAGL calls them, IOSurfaces of host/
   executable(
     'oneios_gl_test',
-    ogl_core_src, ogl_plugin_src, ogl_gli_c, ogl_gld[0], ogl_k3, ogl_gen_h,
+    ogl_core_src, ogl_plugin_src, ogl_gli_c, ogl_gld[0], ogl_k3, ogl_mali, ogl_gen_h,
     files('host/iosurface_host.c', 'tests/oneios_gl_test.c'),
     c_args : ogl_c_args,
     include_directories : ogl_inc + [include_directories('host')],

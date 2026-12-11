@@ -1458,14 +1458,21 @@ fn file_mode(p: &Path) -> Result<u32> {
 const RADEON_BUNDLE: &str = "OneiOSRadeonMetal";
 /// The Galaxy A56's OpenGL ES (userland/metal-amd/gl, docs/a56-gpu.md 4a): a bundle folder of this name keeps it too.
 const RADEON_GL_BUNDLE: &str = "OneiOSRadeonGL";
+/// The Galaxy A07's Metal plug-in (userland/metal-mali, docs/a07-gpu.md): a bundle folder of this name keeps it too.
+const MALI_BUNDLE: &str = "OneiOSMaliMetal";
+/// The A07's OpenGL ES (userland/metal-mali/gl): a bundle folder of this name keeps it, given with --gl.
+const MALI_GL_BUNDLE: &str = "OneiOSMaliGL";
 
-/// The name a Metal bundle has under addons/: the A56's plug-in (a folder named `OneiOSRadeonMetal.bundle`) keeps its
-/// own; every other folder is the Adreno plug-in, NativeAdrenoMetal, whatever the folder is called (as before the
-/// A56's plug-in existed: out/userland and out/userland-rt both hold one).
+/// The name a Metal bundle has under addons/: the A56's plug-in (a folder named `OneiOSRadeonMetal.bundle`) and the
+/// A07's (a folder named `OneiOSMaliMetal.bundle`) keep their own; every other folder is the Adreno plug-in,
+/// NativeAdrenoMetal, whatever the folder is called (as before the A56's plug-in existed: out/userland and
+/// out/userland-rt both hold one).
 fn addon_bundle_name(bundle: &Path) -> &'static str {
     match bundle.file_name().and_then(|n| n.to_str()) {
         Some(n) if n.strip_suffix(".bundle") == Some(RADEON_BUNDLE) => RADEON_BUNDLE,
         Some(n) if n.strip_suffix(".bundle") == Some(RADEON_GL_BUNDLE) => RADEON_GL_BUNDLE,
+        Some(n) if n.strip_suffix(".bundle") == Some(MALI_BUNDLE) => MALI_BUNDLE,
+        Some(n) if n.strip_suffix(".bundle") == Some(MALI_GL_BUNDLE) => MALI_GL_BUNDLE,
         _ => "NativeAdrenoMetal",
     }
 }
@@ -1473,18 +1480,22 @@ fn addon_bundle_name(bundle: &Path) -> &'static str {
 /// The Metal plug-in's files as the kernel's 0031 union wants them: `addons/<name>.bundle/...` in os.walk's order, then
 /// the `addons/<name>.publish` marker (the name: [`addon_bundle_name`]).
 fn metal_files(bundle: &Path) -> Result<Vec<AddonFile>> {
-    if addon_bundle_name(bundle) == RADEON_GL_BUNDLE {
-        bail!("{}: the A56's OpenGL ES bundle is not a Metal plug-in: give it with --gl", bundle.display());
+    if matches!(addon_bundle_name(bundle), RADEON_GL_BUNDLE | MALI_GL_BUNDLE) {
+        bail!("{}: an OpenGL ES bundle is not a Metal plug-in: give it with --gl", bundle.display());
     }
     bundle_files(bundle, true)
 }
 
-/// The A56's OpenGL ES bundle (a folder named `OneiOSRadeonGL.bundle`) under addons/ beside the Metal plug-in:
-/// `addons/OneiOSRadeonGL.bundle/...`, which 0031's union puts in /System/Library/Extensions, where libGFXShared loads
-/// the accelerator's IOGLESBundleName. No .publish marker (that is the Metal plug-in's).
+/// An OpenGL ES bundle (a folder named `OneiOSRadeonGL.bundle` or `OneiOSMaliGL.bundle`) under addons/ beside the
+/// Metal plug-in: `addons/<name>.bundle/...`, which 0031's union puts in /System/Library/Extensions, where
+/// libGFXShared loads the accelerator's IOGLESBundleName. No .publish marker (that is the Metal plug-in's).
 fn gl_files(bundle: &Path) -> Result<Vec<AddonFile>> {
-    if addon_bundle_name(bundle) != RADEON_GL_BUNDLE {
-        bail!("{}: not an OneiOSRadeonGL.bundle folder (userland/metal-amd/gl/build.sh plugin)", bundle.display());
+    if !matches!(addon_bundle_name(bundle), RADEON_GL_BUNDLE | MALI_GL_BUNDLE) {
+        bail!(
+            "{}: not an OneiOSRadeonGL.bundle or OneiOSMaliGL.bundle folder (userland/metal-amd/gl or \
+             userland/metal-mali/build.sh)",
+            bundle.display()
+        );
     }
     bundle_files(bundle, false)
 }
@@ -1956,6 +1967,42 @@ mod tests {
         // any other folder name is the Adreno plug-in, as before
         assert_eq!(addon_bundle_name(Path::new("out/userland-rt/NativeAdrenoMetal.bundle")), "NativeAdrenoMetal");
         assert_eq!(addon_bundle_name(Path::new("x/OneiOSRadeonMetalX.bundle")), "NativeAdrenoMetal");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_a07_mali_bundles_keep_their_names_in_the_sidecar() {
+        // userland/metal-mali's OneiOSMaliMetal.bundle and OneiOSMaliGL.bundle: their own names under addons/, the
+        // Metal plug-in with its .publish marker and the GL bundle without one (xnuhost's mali_*_in_addon look for
+        // both executables). docs/a07-gpu.md.
+        let dir = std::env::temp_dir().join(format!("oneios-ios-addon-a07-{}", std::process::id()));
+        let (m, g) = (dir.join("OneiOSMaliMetal.bundle"), dir.join("OneiOSMaliGL.bundle"));
+        for (b, exe) in [(&m, "OneiOSMaliMetal"), (&g, "OneiOSMaliGL")] {
+            std::fs::create_dir_all(b).unwrap();
+            std::fs::write(b.join("Info.plist"), b"<plist/>").unwrap();
+            std::fs::write(b.join(exe), b"mach-o").unwrap();
+            std::fs::write(b.join("oneios-target"), b"iPhone10,3 20F66\n").unwrap();
+        }
+        let out = dir.join("a.gpuaddon");
+        gpuaddon(&m, &out, Some(&g)).unwrap();
+        let names: Vec<String> =
+            read_gpuaddon(&std::fs::read(&out).unwrap()).unwrap().into_iter().map(|f| f.0).collect();
+        assert_eq!(
+            names,
+            vec![
+                "addons/OneiOSMaliMetal.bundle/Info.plist",
+                "addons/OneiOSMaliMetal.bundle/OneiOSMaliMetal",
+                "addons/OneiOSMaliMetal.bundle/oneios-target",
+                "addons/OneiOSMaliMetal.publish",
+                "addons/OneiOSMaliGL.bundle/Info.plist",
+                "addons/OneiOSMaliGL.bundle/OneiOSMaliGL",
+                "addons/OneiOSMaliGL.bundle/oneios-target",
+            ]
+        );
+        // a folder that merely starts with the name is still the Adreno plug-in
+        assert_eq!(addon_bundle_name(Path::new("x/OneiOSMaliMetalX.bundle")), "NativeAdrenoMetal");
+        // and the GL folder is refused as the Metal one
+        assert!(gpuaddon(&g, &out, None).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

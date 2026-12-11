@@ -9,8 +9,8 @@
 //! with zero-copy `/dev/udmabuf` DMA-BUF import (`vkr_renderer_import_resource`).
 
 use crate::gpu3d::{
-    self, Chunk, Entry, Errno, Gpu3d, LogFn, Retire, BLOB_GUEST, BLOB_HOST3D, BLOB_HOST3D_GUEST,
-    CAPSET_VENUS, MAP_CACHE_CACHED,
+    self, Chunk, Entry, Errno, Gpu3d, LogFn, Retire, BLOB_GUEST, BLOB_HOST3D, BLOB_HOST3D_GUEST, CAPSET_VENUS,
+    MAP_CACHE_CACHED,
 };
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, RawFd};
@@ -144,12 +144,7 @@ impl VenusRenderer {
             capset,
             vkr_active,
             _log: log,
-            state: Mutex::new(State {
-                contexts: HashMap::new(),
-                blobs: HashMap::new(),
-                pool_next: 0,
-                retire: None,
-            }),
+            state: Mutex::new(State { contexts: HashMap::new(), blobs: HashMap::new(), pool_next: 0, retire: None }),
         }
     }
 }
@@ -186,10 +181,7 @@ pub fn open(
     let lib = probe_vulkan_loader()?;
     let mut vkr_active = false;
     if venus_sys::AVAILABLE {
-        let cbs = venus_sys::VkrRendererCallbacks {
-            debug_logger: None,
-            retire_fence: Some(vkr_retire_trampoline),
-        };
+        let cbs = venus_sys::VkrRendererCallbacks { debug_logger: None, retire_fence: Some(vkr_retire_trampoline) };
         let flags = venus_sys::VKR_RENDERER_THREAD_SYNC | venus_sys::VKR_RENDERER_ASYNC_FENCE_CB;
         if venus_sys::renderer_init(flags, &cbs) {
             vkr_active = true;

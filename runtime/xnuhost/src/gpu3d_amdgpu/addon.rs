@@ -2,8 +2,9 @@
 //! Whether the kernel's gpuaddon sidecar (<kernel>.gpuaddon: oneios-tool's NGPUADD2, tools/oneios-tool/crates/
 //! oneios-ios/src/metal.rs `pack`) carries the A56's Metal plug-in (K3): `addons/OneiOSRadeonMetal.bundle/` with its
 //! executable `OneiOSRadeonMetal` and its `oneios-target`, the line userland/metal/build.sh's `finish` writes
-//! ("MODEL BUILD", here `iPhone10,3 20F66`). Without the plug-in the guest has no Metal on this GPU, so xnuhost keeps
-//! the 2D path and says why.
+//! ("MODEL BUILD", here `iPhone10,3 20F66`). The A07's Mali-G57 has its own pair (userland/metal-mali,
+//! docs/a07-gpu.md): `addons/OneiOSMaliMetal.bundle/` and `addons/OneiOSMaliGL.bundle/`, the same way. Without the
+//! plug-in the guest has no Metal on that GPU, so xnuhost keeps the 2D path and says why.
 use xh_core::bytes::le;
 
 /// The plug-in's name (its bundle, its executable).
@@ -12,6 +13,12 @@ pub const PLUGIN: &str = "OneiOSRadeonMetal";
 /// userland/metal-amd/gl/build.sh `plugin` makes it. With the Metal plug-in it is what CoreAnimation's render server
 /// composites with (the kernel's IOGLESBundleName, oneios-gpu-amd-gl=1).
 pub const GL_PLUGIN: &str = "OneiOSRadeonGL";
+/// The A07 Mali-G57's Metal plug-in (userland/metal-mali): `addons/OneiOSMaliMetal.bundle/` with its executable and
+/// its oneios-target, as userland/metal-mali/build.sh makes it.
+pub const MALI_PLUGIN: &str = "OneiOSMaliMetal";
+/// The A07's OpenGL ES (userland/metal-mali/gl): `addons/OneiOSMaliGL.bundle/`, the bundle the kernel names as
+/// IOGLESBundleName with oneios-gpu-mali-gl=1.
+pub const MALI_GL_PLUGIN: &str = "OneiOSMaliGL";
 
 /// What the sidecar holds of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +89,17 @@ pub fn plugin_in_addon(addon: Option<&[u8]>, build: Option<&str>) -> Result<Plug
 /// The A56's OpenGL ES bundle in `addon`, as [`plugin_in_addon`] says it of the Metal plug-in.
 pub fn gl_in_addon(addon: Option<&[u8]>, build: Option<&str>) -> Result<Plugin, String> {
     bundle_in_addon(addon, build, GL_PLUGIN, "the A56's OpenGL ES")
+}
+
+/// The A07 Mali-G57's Metal plug-in in `addon` (`gpu=venus`): the pair userland/metal-mali builds, for the image set
+/// of build `build`, or Err(why not) in the words of the session's "gpu: 2D only" line.
+pub fn mali_plugin_in_addon(addon: Option<&[u8]>, build: Option<&str>) -> Result<Plugin, String> {
+    bundle_in_addon(addon, build, MALI_PLUGIN, "the A07's Mali Metal")
+}
+
+/// The A07's OpenGL ES bundle in `addon`, as [`mali_plugin_in_addon`] says it of the Metal plug-in.
+pub fn mali_gl_in_addon(addon: Option<&[u8]>, build: Option<&str>) -> Result<Plugin, String> {
+    bundle_in_addon(addon, build, MALI_GL_PLUGIN, "the A07's Mali OpenGL ES")
 }
 
 fn bundle_in_addon(addon: Option<&[u8]>, build: Option<&str>, name: &str, what: &str) -> Result<Plugin, String> {
