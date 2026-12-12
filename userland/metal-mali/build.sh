@@ -127,6 +127,10 @@ for p in sorted((src / "src/gallium/drivers/zink").glob("*")):
         continue
     txt = p.read_text()
     new_txt = txt
+    new_txt = new_txt.replace(
+        '#ifdef __APPLE__\n#include "MoltenVK/mvk_vulkan.h"',
+        '#if defined(__APPLE__) && !defined(ONEIOS_ZINK_VENUS)\n#include "MoltenVK/mvk_vulkan.h"',
+    )
     if '#include "MoltenVK/mvk_vulkan.h"' in new_txt and "ONEIOS_ZINK_VENUS" not in new_txt:
         new_txt = new_txt.replace(
             '#include "MoltenVK/mvk_vulkan.h"',
