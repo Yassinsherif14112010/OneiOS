@@ -23,10 +23,11 @@ gliPresentViewES"
 EXTRA_GLD="gldInitializeLibrary gldTerminateLibrary"
 EXTRA="gliTerminateLibrary oneios_gl_probe"
 
-defined=$(sed -n 's/^\(gld[A-Za-z0-9_]*\)[ \t]*(.*/\1/p' "$gld" | sort -u)
+defined=$(sed -n 's/^\(gld[A-Za-z0-9_]*\)[ \t]*(.*/\1/p' "$gld" | sort -u | tr '\n' ' ')
+GLI=$(echo $GLI)
 awk -v defined="$defined" -v extra_gld="$EXTRA_GLD" -v gli="$GLI" -v extra="$EXTRA" -v out_c="$out_c" \
     -v out_exports="$out_exports" '
-BEGIN { nd = split(defined, d, "\n"); for (i = 1; i <= nd; i++) if (d[i] != "") def[d[i]] = 1 }
+BEGIN { nd = split(defined, d, " "); for (i = 1; i <= nd; i++) if (d[i] != "") def[d[i]] = 1 }
 /^#/ || NF == 0 { next }
 { if ($1 in seen) dup++; seen[$1] = 1; name[n++] = $1 }
 END {
