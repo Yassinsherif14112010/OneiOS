@@ -297,11 +297,7 @@ ninja -C "$BUILD" -j "$JOBS" \
   src/gallium/targets/oneios-gl/OneiOSRadeonGL.bin \
   src/gallium/targets/air-metal/libOneiOSMaliAir.dylib
 
-install -m 755 "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" "$DEST/libvulkan_virtio.dylib"
-"$STRIP" -x "$DEST/libvulkan_virtio.dylib"
-codesign --force --sign - "$DEST/libvulkan_virtio.dylib"
-
-UNRESOLVED=$(xcrun nm -m "$DEST/libvulkan_virtio.dylib" \
+UNRESOLVED=$(xcrun nm -m "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" \
   | grep '(undefined)' | grep -v '(from ' \
   | sed -E 's/^.*external //' | awk '{print $1}' || true)
 printf '%s\n' "$UNRESOLVED" | sed '/^$/d' | sort > "$OUT/undefined.txt"
@@ -312,9 +308,14 @@ if [ "$UNRESOLVED_COUNT" -eq 0 ]; then
   exit 1
 fi
 if grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | grep -q .; then
-  echo "metal-mali: unexpected dynamically looked up symbols above" >&2
+  echo "metal-mali: unexpected dynamically looked up symbols (first 30):" >&2
+  grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | head -n 30 >&2
   exit 1
 fi
+
+install -m 755 "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" "$DEST/libvulkan_virtio.dylib"
+"$STRIP" -x "$DEST/libvulkan_virtio.dylib"
+codesign --force --sign - "$DEST/libvulkan_virtio.dylib"
 
 # 4. Synthesize local Metal.tbd with private _MTLDevice so OneiOSMaliMetal can subclass it
 SDK_TBD=$OUT/sdk-tbd
