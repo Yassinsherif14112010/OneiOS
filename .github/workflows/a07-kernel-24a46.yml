@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             git cmake make clang lld llvm flex bison autoconf automake libtool \
-            pkg-config python3 libncurses-dev libblocksruntime-dev \
+            pkg-config python3 python3-clang libclang-dev libncurses-dev libblocksruntime-dev \
             libbsd-dev ninja-build m4 \
             libssl-dev libzstd-dev uuid-dev libxml2-dev tcsh gawk curl bubblewrap
           # Check preinstalled GitHub Runner Swift (/usr/share/swift) or install swiftlang for dispatch.h + libdispatch.so
@@ -75,7 +75,13 @@ jobs:
         run: |
           set -euo pipefail
           export ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool"
-          kernel/build-hosted.sh
+          if ! kernel/build-hosted.sh; then
+            echo "=== KERNEL LOG ERRORS ==="
+            grep -n -C 3 -E 'error:|Error |Traceback|not found|No such|ModuleNotFoundError' out/kernel-hosted-a07/unixnu/oneios/ios-27.0.1-24A446/oneios_hosted/logs/*.log 2>/dev/null | tail -n 120 || true
+            echo "=== KERNEL-BOOTSTRAP TAIL ==="
+            tail -n 80 out/kernel-hosted-a07/unixnu/oneios/ios-27.0.1-24A446/oneios_hosted/logs/kernel-bootstrap.log 2>/dev/null || true
+            exit 1
+          fi
           ls -lh out/kernel/current-hosted-a07/xnu.macho out/kernel/current-hosted-a07/xnu.macho.build.json
 
       - name: Upload A07 hosted XNU 24A446 artifact
