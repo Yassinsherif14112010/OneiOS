@@ -167,6 +167,19 @@ zmtext = zmtext.replace(
 )
 zm.write_text(zmtext)
 
+# Fix Mesa inline_sw_helper.h: declare zink_create_screen when GALLIUM_ZINK is enabled
+ish = src / "src/gallium/auxiliary/target-helpers/inline_sw_helper.h"
+isht = ish.read_text()
+assert "GALLIUM_SOFTPIPE" in isht
+if "zink/zink_public.h" not in isht:
+    isht = isht.replace(
+        "#ifdef GALLIUM_SOFTPIPE\n#include \"softpipe/sp_public.h\"\n#endif\n",
+        "#ifdef GALLIUM_SOFTPIPE\n#include \"softpipe/sp_public.h\"\n#endif\n\n#ifdef GALLIUM_ZINK\n#include \"zink/zink_public.h\"\n#endif\n",
+        1,
+    )
+    ish.write_text(isht)
+    print("Patched inline_sw_helper.h for zink/zink_public.h")
+
 # Add oneios-air / oneios-air-screen options and target for libOneiOSMaliAir.dylib
 opt = src / "meson.options"
 opt.write_text(opt.read_text() + """
@@ -319,7 +332,8 @@ for i, line in enumerate(lines):
         line = line.replace("[", "[ _MTLDevice,", 1)
     elif line.strip() == "objc-classes:":
         out.append(line)
-        out.append("      - _MTLDevice")
+        indent = " " * (len(lines[i + 1]) - len(lines[i + 1].lstrip())) if i + 1 < len(lines) else "      "
+        out.append(f"{indent}- _MTLDevice")
         continue
     out.append(line)
 pathlib.Path(sys.argv[2]).write_text("\n".join(out) + "\n")
