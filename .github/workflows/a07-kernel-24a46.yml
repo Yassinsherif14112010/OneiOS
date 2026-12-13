@@ -37,6 +37,7 @@ jobs:
           ONEIOS_OS_PROFILE: ios-27.0.1-24A446
           ALLOW_XCODE: '1'
           JOBS: '4'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           export ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool"

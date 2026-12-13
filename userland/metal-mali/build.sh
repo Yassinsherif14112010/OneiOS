@@ -341,6 +341,10 @@ for i, line in enumerate(lines):
 pathlib.Path(sys.argv[2]).write_text("\n".join(out) + "\n")
 print("Patched local Metal.tbd with _MTLDevice")
 PY
+for sub in Headers Modules PrivateHeaders; do
+  [ -e "$SDK/System/Library/Frameworks/Metal.framework/$sub" ] && \
+    ln -sfn "$SDK/System/Library/Frameworks/Metal.framework/$sub" "$SDK_TBD/Metal.framework/$sub"
+done
 
 # 5. Prepare ObjC Metal driver sources for OneiOSMaliMetal and compile bundle
 PLUG_SRC=$OUT/plugin-src
