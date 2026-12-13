@@ -1,0 +1,63 @@
+name: A07 Hosted XNU 24A446 Kernel Build (CAPSET_VENUS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kernel/patches/oneios-hosted/gpu/**'
+      - 'kernel/patches/oneios-hosted/0108-a56-gpu-plugin.patch'
+      - '.github/workflows/a07-kernel-24a46.yml'
+  workflow_dispatch:
+
+jobs:
+  build-xnu-24a46:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore executable bits
+        run: git grep -zIl -e '^#!' | xargs -0 -r chmod +x
+
+      - name: Install Linux XNU build prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake make clang lld llvm flex bison autoconf automake libtool \
+            pkg-config python3 libncurses-dev libdispatch-dev libblocksruntime-dev \
+            libssl-dev libzstd-dev uuid-dev libxml2-dev tcsh gawk curl
+
+      - name: Build oneios-tool
+        run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
+
+      - name: Cache Linux XNU toolchain
+        uses: actions/cache@v4
+        with:
+          path: out/toolchain
+          key: ci-xnu-toolchain-${{ hashFiles('kernel/pins.sh', 'kernel/linux/setup-toolchain.sh') }}
+
+      - name: Fetch pinned kernel sources and set up Linux toolchain
+        run: |
+          set -euo pipefail
+          kernel/fetch.sh Droid-VM-UniXNU xnu-linux-toolchain
+          kernel/linux/setup-toolchain.sh
+
+      - name: Build hosted XNU for iOS 27.0.1 (24A446)
+        env:
+          HOSTED_OUT: a07
+          ONEIOS_OS_PROFILE: ios-27.0.1-24A446
+        run: |
+          set -euo pipefail
+          export ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool"
+          kernel/build-hosted.sh
+          ls -lh out/kernel/current-hosted-a07/xnu.macho out/kernel/current-hosted-a07/xnu.macho.build.json
+
+      - name: Upload A07 hosted XNU 24A446 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a07-xnu-24a46
+          path: |
+            out/kernel/current-hosted-a07/xnu.macho
+            out/kernel/current-hosted-a07/xnu.macho.build.json
+          if-no-files-found: error

@@ -50,7 +50,7 @@ fn host_device() {
     // variables a bridge (or the audio helper, which inherits them) reads. The S24 Ultra's entry holds no environment
     // default: its bridges behave as today.
     let t = host_table();
-    assert!(t.len() == 11 && t[0].name == "galaxy-s24-ultra");
+    assert!(t.len() == 12 && t[0].name == "galaxy-s24-ultra");
     for (i, e) in t.iter().enumerate() {
         assert!(!e.name.is_empty() && !e.label.is_empty() && !e.models.is_empty());
         assert!(std::ptr::eq(host_find(e.name).unwrap(), e));
@@ -159,10 +159,11 @@ fn host_device() {
     assert!(std::ptr::eq(host_find("GALAXY-A56").unwrap(), &t[7]) && host_find("pixel").is_none());
     assert!(std::ptr::eq(host_find("XIAOMI-MI-A3").unwrap(), &t[8]));
     assert!(std::ptr::eq(host_find("GALAXY-FLIP6").unwrap(), &t[9]));
-    assert!(std::ptr::eq(host_find("GALAXY-S23").unwrap(), &t[10]) && host_find("pixel").is_none());
+    assert!(std::ptr::eq(host_find("GALAXY-A07").unwrap(), &t[10]));
+    assert!(std::ptr::eq(host_find("GALAXY-S23").unwrap(), &t[11]) && host_find("pixel").is_none());
     assert_eq!(
         host_names(),
-        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, xiaomi-mi-a3, galaxy-flip6, galaxy-s23"
+        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, xiaomi-mi-a3, galaxy-flip6, galaxy-a07, galaxy-s23"
     );
 
     // Each known phone by its model (the phone gates' properties).
