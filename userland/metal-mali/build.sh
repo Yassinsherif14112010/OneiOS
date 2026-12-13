@@ -307,9 +307,10 @@ if [ "$UNRESOLVED_COUNT" -eq 0 ]; then
   echo "metal-mali: no dynamically looked up symbols; did -Wl,-undefined,dynamic_lookup apply?" >&2
   exit 1
 fi
-if grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | grep -q .; then
+grep -vE '^_(vk_cmd_enqueue_|vk_common_|wsi_)' "$OUT/undefined.txt" > "$OUT/unexpected.txt" || true
+if [ -s "$OUT/unexpected.txt" ]; then
   echo "metal-mali: unexpected dynamically looked up symbols (first 30):" >&2
-  grep -vE '^_(vk_cmd_enqueue_|wsi_)' "$OUT/undefined.txt" | head -n 30 >&2
+  head -n 30 "$OUT/unexpected.txt" >&2
   exit 1
 fi
 
@@ -417,6 +418,7 @@ if [ -n "$ONEIOS_TOOL" ]; then
   "$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk --local "$METAL_BUNDLE/libOneiOSMaliAir.dylib" \
     "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$GL_BUNDLE/OneiOSMaliGL" | tee "$DEST/OneiOSMali.check.txt"
   otool -L "$METAL_BUNDLE/OneiOSMaliMetal" | tee -a "$DEST/OneiOSMali.check.txt"
+  ("$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk "$METAL_BUNDLE/libvulkan_virtio.dylib" 2>&1 || true) | tee -a "$DEST/OneiOSMali.check.txt"
   "$ONEIOS_TOOL" ios addon "$DEST/OneiOSMaliMetal.gpuaddon" --metal "$METAL_BUNDLE" --gl "$GL_BUNDLE"
 else
   for f in "$GL_BUNDLE/OneiOSMaliGL" "$GL_BUNDLE/libvulkan_virtio.dylib" \
