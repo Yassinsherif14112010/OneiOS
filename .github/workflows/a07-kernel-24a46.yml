@@ -42,7 +42,7 @@ jobs:
           export ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool"
           export XCODE_APP="$(dirname "$(dirname "$(xcode-select -p)")")"
           echo "Using XCODE_APP=$XCODE_APP"
-          if ! kernel/build-hosted.sh; then
+          if ! "$ONEIOS_TOOL" kernel hosted-build --root "$PWD" --name a07 --profile ios-27.0.1-24A446 --jobs 4 --crypto source --tool "$ONEIOS_TOOL"; then
             echo "=== KERNEL LOG ERRORS ==="
             grep -n -C 3 -E 'error:|Error |Traceback|not found|No such|Undefined symbols' out/kernel-hosted-a07/unixnu/oneios/ios-27.0.1-24A446/oneios_hosted/logs/*.log 2>/dev/null | tail -n 120 || true
             exit 1
