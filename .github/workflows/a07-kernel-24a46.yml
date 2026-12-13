@@ -25,8 +25,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             git cmake make clang lld llvm flex bison autoconf automake libtool \
-            pkg-config python3 libncurses-dev libdispatch-dev libblocksruntime-dev \
+            pkg-config python3 libncurses-dev libblocksruntime-dev \
             libssl-dev libzstd-dev uuid-dev libxml2-dev tcsh gawk curl
+          # Check preinstalled GitHub Runner Swift (/usr/share/swift) or install swiftlang for dispatch.h + libdispatch.so
+          if [ ! -e /usr/include/dispatch/dispatch.h ] && [ ! -e /usr/lib/swift/dispatch/dispatch.h ]; then
+            if [ -e /usr/share/swift/usr/lib/swift/dispatch/dispatch.h ]; then
+              sudo ln -sfn /usr/share/swift/usr/lib/swift /usr/lib/swift
+            else
+              DH=$(find /usr -maxdepth 6 -path '*/dispatch/dispatch.h' 2>/dev/null | head -n1 || true)
+              if [ -n "$DH" ]; then
+                sudo mkdir -p /usr/lib/swift
+                sudo ln -sfn "$(dirname "$(dirname "$DH")")" /usr/lib/swift/usr
+                [ -e /usr/lib/swift/dispatch/dispatch.h ] || sudo ln -sfn "$(dirname "$DH")" /usr/lib/swift/dispatch
+              else
+                sudo apt-get install -y --no-install-recommends libdispatch-dev \
+                  || sudo apt-get install -y --no-install-recommends swiftlang
+              fi
+            fi
+          fi
+          ls -la /usr/lib/swift/dispatch/dispatch.h /usr/include/dispatch/dispatch.h 2>/dev/null || find /usr -maxdepth 6 -name dispatch.h 2>/dev/null || true
 
       - name: Build oneios-tool
         run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
