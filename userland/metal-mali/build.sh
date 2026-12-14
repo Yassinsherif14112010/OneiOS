@@ -26,6 +26,11 @@ AR=$(xcrun --sdk iphoneos --find ar)
 STRIP=$(xcrun --sdk iphoneos --find strip)
 say "iPhoneOS SDK: $SDK (target arm64-apple-ios16.5)"
 
+# oneios-tool ios sign needs codesign_allocate; on a Mac it is /usr/bin/codesign_allocate.
+if [ -z "${IOS_CODESIGN_ALLOCATE:-}" ] && [ -x /usr/bin/codesign_allocate ]; then
+  export IOS_CODESIGN_ALLOCATE=/usr/bin/codesign_allocate
+fi
+
 mkdir -p "$OUT" "$DEST"
 
 if [ ! -d "$EXT/mesa-droidvm/.git" ]; then
