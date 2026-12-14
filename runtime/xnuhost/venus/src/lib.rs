@@ -67,6 +67,7 @@ pub fn get_capset(out: &mut [u8], flags: u32) -> usize {
         if out.len() < 64 {
             return 0;
         }
+        // SAFETY: `out` is a valid writable buffer of at least 64 bytes; `vkr_get_capset` writes `sizeof(virgl_renderer_capset_venus)` (64 bytes) into it and never dereferences `out` beyond that.
         unsafe { vkr_get_capset(out.as_mut_ptr().cast(), flags) }
     }
     #[cfg(not(venus))]
