@@ -13,7 +13,9 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    runs-on: xcode-27
+    # xcode-27 is the pinned image but its hosted queue can sit for hours; any Xcode with an iPhoneOS SDK builds
+    # an iOS 16.5 target, so macos-15 is the fallback that starts immediately.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
