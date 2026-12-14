@@ -960,7 +960,7 @@ pub const KEYS: &[Key] = &[
     key("boot-args-add", Kind::Text { max_len: 4096 }),
     key("display", Kind::Text { max_len: 16 }),
     key("display-format", Kind::Choice(&["bgrx", "rgba16f"])),
-    key("gpu", Kind::Choice(&["auto", "3d", "2d"])),
+    key("gpu", Kind::Choice(&["auto", "3d", "2d", "venus"])),
     key("gpu-level", Kind::Choice(&["deadline", "hold", "governor"])),
     key("gpu-node", Kind::Text { max_len: 128 }),
     int("gpu-priority", 0, 1),
