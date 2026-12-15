@@ -33,12 +33,25 @@ jobs:
       - name: Install build tools (ninja, bison, flex, meson, mako, pyyaml)
         run: |
           set -euo pipefail
-          brew install ninja bison flex python@3.12
-          python3.12 -m venv "$RUNNER_TEMP/py"
+          # macos-15-intel already preinstalls ninja & python3.12 (re-installing python@3.12 compiles 25m from source and fails brew link).
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          for pkg in ninja bison flex; do
+            if [ ! -d "$(brew --prefix)/opt/$pkg" ] && ! command -v "$pkg" >/dev/null 2>&1; then
+              brew install "$pkg"
+            fi
+          done
+          # macOS system /usr/bin/bison is 2.3 (too old for Mesa GLSL); install Homebrew bison only if /usr/local/opt/bison missing
+          [ -d /usr/local/opt/bison ] || [ -d /opt/homebrew/opt/bison ] || brew install bison
+          PY_BIN=$(command -v python3.12 || command -v python3)
+          "$PY_BIN" -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install -q meson mako pyyaml packaging
           echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          [ -d /usr/local/opt/bison/bin ] && echo "/usr/local/opt/bison/bin" >> "$GITHUB_PATH" || true
+          [ -d /opt/homebrew/opt/bison/bin ] && echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH" || true
+          [ -d /usr/local/opt/flex/bin ] && echo "/usr/local/opt/flex/bin" >> "$GITHUB_PATH" || true
+          [ -d /opt/homebrew/opt/flex/bin ] && echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH" || true
+          meson --version 2>/dev/null || "$RUNNER_TEMP/py/bin/meson" --version
+          bison --version | head -n1
 
       - name: Build oneios-tool (for iOS Mach-O signing, checks, and NGPUADD2 packing)
         run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool

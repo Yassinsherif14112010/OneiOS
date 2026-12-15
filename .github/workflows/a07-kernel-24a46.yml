@@ -32,15 +32,18 @@ jobs:
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-23 lld-23 llvm-23
-          sudo ln -sfn /usr/bin/clang-23 /usr/bin/clang
-          sudo ln -sfn /usr/bin/clang++-23 /usr/bin/clang++
-          sudo ln -sfn /usr/bin/clang-23 /usr/local/bin/clang
-          sudo ln -sfn /usr/bin/clang++-23 /usr/local/bin/clang++
-          sudo ln -sfn /usr/bin/lld-23 /usr/bin/lld
-          sudo ln -sfn /usr/bin/ld.lld-23 /usr/bin/ld.lld
-          [ -e /usr/bin/dsymutil-23 ] && sudo ln -sfn /usr/bin/dsymutil-23 /usr/bin/dsymutil || true
+          for t in clang clang++ lld ld.lld dsymutil llvm-objcopy llvm-ar llvm-nm llvm-objdump llvm-strip llvm-readobj llvm-as llvm-ranlib; do
+            if [ -e "/usr/bin/${t}-23" ]; then
+              sudo ln -sfn "/usr/bin/${t}-23" "/usr/bin/$t"
+              [ -d /usr/local/bin ] && sudo ln -sfn "/usr/bin/${t}-23" "/usr/local/bin/$t" || true
+            fi
+          done
           clang --version
           clang++ --version
+          llvm-objcopy --version
+          printf '__attribute__((constructor)) static void f(void) {}\n' | clang -target arm64-apple-ios17 -c -x c - -o /tmp/t.o
+          llvm-objcopy --remove-section=__DATA,__mod_init_func --globalize-symbol=_f /tmp/t.o /tmp/t2.o
+          rm -f /tmp/t.o /tmp/t2.o
           if [ ! -e /usr/include/dispatch/dispatch.h ] && [ ! -e /usr/lib/swift/dispatch/dispatch.h ]; then
             if [ -e /usr/share/swift/usr/lib/swift/dispatch/dispatch.h ]; then
               sudo ln -sfn /usr/share/swift/usr/lib/swift /usr/lib/swift
