@@ -63,7 +63,7 @@ ogl_mali = files()
 if with_gallium_zink and fs.exists('oneios_mali_screen.c')
   ogl_mali = files('oneios_mali_screen.c')
   ogl_c_args += '-DONEIOS_GL_MALI=1'
-  ogl_deps += driver_zink
+  ogl_deps += [driver_zink, idep_xmlconfig]
   ogl_inc += include_directories('.')
 endif
 
