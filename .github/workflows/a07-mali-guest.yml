@@ -13,8 +13,8 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # Switch to macos-latest (largest hosted macOS pool; macos-14 is unsupported and macos-15-intel/xcode-27 queued out).
-    runs-on: macos-latest
+    # Switch to macos-26-intel (x64) to avoid macos-26/macos-15 arm64 queue contention.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
