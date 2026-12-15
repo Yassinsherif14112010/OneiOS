@@ -19,7 +19,7 @@ jobs:
       - name: Restore executable bits
         run: git grep -zIl -e '^#!' | xargs -0 -r chmod +x
 
-      - name: Install Linux XNU build prerequisites + LLVM 21 (for -fptrauth-*)
+      - name: Install Linux XNU build prerequisites + LLVM 23 (clang-23)
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -29,11 +29,11 @@ jobs:
             libbsd-dev libssl-dev libzstd-dev uuid-dev libxml2-dev tcsh gawk \
             curl wget gnupg ca-certificates bubblewrap llvm lld clang
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
-          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
-          sudo ln -sfn /usr/bin/clang-21 /usr/local/bin/clang
-          sudo ln -sfn /usr/bin/clang++-21 /usr/local/bin/clang++
+          sudo apt-get install -y --no-install-recommends clang-23 lld-23 llvm-23
+          sudo ln -sfn /usr/bin/clang-23 /usr/local/bin/clang
+          sudo ln -sfn /usr/bin/clang++-23 /usr/local/bin/clang++
           if [ ! -e /usr/include/dispatch/dispatch.h ] && [ ! -e /usr/lib/swift/dispatch/dispatch.h ]; then
             if [ -e /usr/share/swift/usr/lib/swift/dispatch/dispatch.h ]; then
               sudo ln -sfn /usr/share/swift/usr/lib/swift /usr/lib/swift
@@ -49,7 +49,7 @@ jobs:
               fi
             fi
           fi
-          clang-21 --version
+          clang-23 --version
 
       - name: Build oneios-tool
         run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
@@ -62,8 +62,8 @@ jobs:
 
       - name: Fetch pinned sources, setup Linux toolchain, and fetch references
         env:
-          XNU_LINUX_CLANG: /usr/bin/clang-21
-          CROSS_CLANG: /usr/bin/clang-21
+          XNU_LINUX_CLANG: /usr/bin/clang-23
+          CROSS_CLANG: /usr/bin/clang-23
         run: |
           set -euo pipefail
           kernel/fetch.sh Droid-VM-UniXNU xnu-linux-toolchain
@@ -75,7 +75,7 @@ jobs:
             fi
           done
           [ -e /bin/csh ] || sudo ln -sfn /usr/bin/tcsh /bin/csh
-          CROSS_CLANG=/usr/bin/clang-21 kernel/linux/clang-wrapper -arch arm64e -mkernel -### -c -x c /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
+          CROSS_CLANG=/usr/bin/clang-23 kernel/linux/clang-wrapper -arch arm64e -mkernel -### -c -x c /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
           scripts/setup/get-references.sh NativeHidInput NativeMobileDisplay NativeAdreno AdrenoPM4 ArmSmmu4K NativeMetal XnuPrelink
           scripts/setup/get-references.sh -l
 
@@ -84,8 +84,8 @@ jobs:
           HOSTED_OUT: a07
           ONEIOS_OS_PROFILE: ios-27.0.1-24A446
           JOBS: '4'
-          XNU_LINUX_CLANG: /usr/bin/clang-21
-          CROSS_CLANG: /usr/bin/clang-21
+          XNU_LINUX_CLANG: /usr/bin/clang-23
+          CROSS_CLANG: /usr/bin/clang-23
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
