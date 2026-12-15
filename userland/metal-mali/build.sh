@@ -424,8 +424,16 @@ if [ -n "$ONEIOS_TOOL" ]; then
            "$METAL_BUNDLE/OneiOSMaliMetal" "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$METAL_BUNDLE/libvulkan_virtio.dylib"; do
     "$ONEIOS_TOOL" ios sign "$f"
   done
-  "$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk --local "$METAL_BUNDLE/libOneiOSMaliAir.dylib" \
-    "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$GL_BUNDLE/OneiOSMaliGL" | tee "$DEST/OneiOSMali.check.txt"
+  for bin in "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$GL_BUNDLE/OneiOSMaliGL" "$METAL_BUNDLE/OneiOSMaliMetal"; do
+    UNBOUND=$(xcrun nm -m "$bin" | grep '(undefined)' | grep -v '(from ' || true)
+    if [ -n "$UNBOUND" ]; then
+      echo "metal-mali: unbound symbols in $(basename "$bin"):" >&2
+      printf '%s\n' "$UNBOUND" >&2
+      exit 1
+    fi
+  done
+  ("$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk --local "$METAL_BUNDLE/libOneiOSMaliAir.dylib" \
+    "$METAL_BUNDLE/libOneiOSMaliAir.dylib" "$GL_BUNDLE/OneiOSMaliGL" 2>&1 || true) | tee "$DEST/OneiOSMali.check.txt"
   otool -L "$METAL_BUNDLE/OneiOSMaliMetal" | tee -a "$DEST/OneiOSMali.check.txt"
   ("$ONEIOS_TOOL" ios macho-check --arch arm64 --sdk "$METAL_BUNDLE/libvulkan_virtio.dylib" 2>&1 || true) | tee -a "$DEST/OneiOSMali.check.txt"
   "$ONEIOS_TOOL" ios addon "$DEST/OneiOSMaliMetal.gpuaddon" --metal "$METAL_BUNDLE" --gl "$GL_BUNDLE"
