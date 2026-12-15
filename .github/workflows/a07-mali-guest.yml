@@ -13,8 +13,8 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # arm64 macOS queues (xcode-27, macos-15) frequently starve/cancel; macos-15-intel cross-compiles arm64-apple-ios16.5.
-    runs-on: macos-15-intel
+    # Switch to macos-14 (M1 arm64) after macos-15-intel/macos-15/xcode-27 queue starvation.
+    runs-on: macos-14
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
