@@ -32,8 +32,15 @@ jobs:
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-23 lld-23 llvm-23
+          sudo ln -sfn /usr/bin/clang-23 /usr/bin/clang
+          sudo ln -sfn /usr/bin/clang++-23 /usr/bin/clang++
           sudo ln -sfn /usr/bin/clang-23 /usr/local/bin/clang
           sudo ln -sfn /usr/bin/clang++-23 /usr/local/bin/clang++
+          sudo ln -sfn /usr/bin/lld-23 /usr/bin/lld
+          sudo ln -sfn /usr/bin/ld.lld-23 /usr/bin/ld.lld
+          [ -e /usr/bin/dsymutil-23 ] && sudo ln -sfn /usr/bin/dsymutil-23 /usr/bin/dsymutil || true
+          clang --version
+          clang++ --version
           if [ ! -e /usr/include/dispatch/dispatch.h ] && [ ! -e /usr/lib/swift/dispatch/dispatch.h ]; then
             if [ -e /usr/share/swift/usr/lib/swift/dispatch/dispatch.h ]; then
               sudo ln -sfn /usr/share/swift/usr/lib/swift /usr/lib/swift
@@ -62,8 +69,8 @@ jobs:
 
       - name: Fetch pinned sources, setup Linux toolchain, and fetch references
         env:
-          XNU_LINUX_CLANG: /usr/bin/clang-23
-          CROSS_CLANG: /usr/bin/clang-23
+          XNU_LINUX_CLANG: /usr/bin/clang
+          CROSS_CLANG: /usr/bin/clang
         run: |
           set -euo pipefail
           kernel/fetch.sh Droid-VM-UniXNU xnu-linux-toolchain
@@ -75,7 +82,8 @@ jobs:
             fi
           done
           [ -e /bin/csh ] || sudo ln -sfn /usr/bin/tcsh /bin/csh
-          CROSS_CLANG=/usr/bin/clang-23 kernel/linux/clang-wrapper -arch arm64e -mkernel -### -c -x c /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
+          out/toolchain/unixnu/CommandLineTools/usr/bin/clang -arch arm64e -mkernel -### -c -x c /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
+          out/toolchain/unixnu/CommandLineTools/usr/bin/clang++ -arch arm64e -mkernel -### -c -x c++ /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
           scripts/setup/get-references.sh NativeHidInput NativeMobileDisplay NativeAdreno AdrenoPM4 ArmSmmu4K NativeMetal XnuPrelink
           scripts/setup/get-references.sh -l
 
@@ -84,8 +92,8 @@ jobs:
           HOSTED_OUT: a07
           ONEIOS_OS_PROFILE: ios-27.0.1-24A446
           JOBS: '4'
-          XNU_LINUX_CLANG: /usr/bin/clang-23
-          CROSS_CLANG: /usr/bin/clang-23
+          XNU_LINUX_CLANG: /usr/bin/clang
+          CROSS_CLANG: /usr/bin/clang
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
