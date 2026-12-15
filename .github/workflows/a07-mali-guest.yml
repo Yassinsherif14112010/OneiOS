@@ -13,8 +13,8 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # Switch to macos-26-intel (x64) to avoid macos-26/macos-15 arm64 queue contention.
-    runs-on: macos-26-intel
+    # Switch to macos-26 (Apple Silicon arm64) per user request.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
