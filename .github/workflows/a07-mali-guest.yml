@@ -13,8 +13,12 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # Switch to macos-26 (Apple Silicon arm64) per user request.
-    runs-on: macos-26
+    # macOS queues starve unpredictably; race three pools, any success is enough.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +71,7 @@ jobs:
       - name: Upload A07 iOS 16.5 Mali GPU artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: a07-mali-guest-20F66
+          name: a07-mali-guest-20F66-${{ matrix.os }}
           path: |
             out/metal-mali/ios/libvulkan_virtio.dylib
             out/metal-mali/ios/OneiOSMaliGL.bundle
