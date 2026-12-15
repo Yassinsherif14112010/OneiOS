@@ -13,9 +13,8 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # xcode-27 is the pinned image but its hosted queue can sit for hours; any Xcode with an iPhoneOS SDK builds
-    # an iOS 16.5 target, so macos-15 is the fallback that starts immediately.
-    runs-on: macos-15
+    # arm64 macOS queues (xcode-27, macos-15) frequently starve/cancel; macos-15-intel cross-compiles arm64-apple-ios16.5.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -23,14 +22,23 @@ jobs:
       - name: Restore executable bits
         run: git grep -zIl -e '^#!' | xargs -0 -r chmod +x
 
+      - name: Select newest Xcode with iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          pick=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$pick" ]; then sudo xcode-select -s "$pick/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
       - name: Install build tools (ninja, bison, flex, meson, mako, pyyaml)
         run: |
+          set -euo pipefail
           brew install ninja bison flex python@3.12
           python3.12 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install -q meson mako pyyaml packaging
           echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
 
       - name: Build oneios-tool (for iOS Mach-O signing, checks, and NGPUADD2 packing)
         run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
@@ -40,6 +48,7 @@ jobs:
           JOBS: '4'
         run: |
           set -euo pipefail
+          export IOS_CODESIGN_ALLOCATE="${IOS_CODESIGN_ALLOCATE:-$(xcrun --sdk iphoneos --find codesign_allocate)}"
           ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool" ./userland/metal-mali/build.sh
 
       - name: Upload A07 iOS 16.5 Mali GPU artifacts

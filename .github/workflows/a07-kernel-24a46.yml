@@ -11,7 +11,7 @@ on:
 
 jobs:
   build-xnu-24a46:
-    runs-on: xcode-27
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -19,21 +19,63 @@ jobs:
       - name: Restore executable bits
         run: git grep -zIl -e '^#!' | xargs -0 -r chmod +x
 
-      - name: Install Homebrew kernel build tools
+      - name: Install Linux XNU build prerequisites + LLVM 21 (for -fptrauth-*)
         run: |
           set -euo pipefail
-          for t in cmake ninja unifdef; do
-            command -v "$t" >/dev/null || brew install "$t"
-          done
-          [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ] || brew install llvm
-          [ -x /opt/homebrew/opt/lld/bin/ld.lld ] || [ -x /opt/homebrew/opt/llvm/bin/ld.lld ] || brew install lld
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake make ninja-build flex bison m4 autoconf automake libtool \
+            pkg-config python3 libncurses-dev libblocksruntime-dev \
+            libbsd-dev libssl-dev libzstd-dev uuid-dev libxml2-dev tcsh gawk \
+            curl wget gnupg ca-certificates bubblewrap llvm lld clang
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
+          sudo ln -sfn /usr/bin/clang-21 /usr/local/bin/clang
+          sudo ln -sfn /usr/bin/clang++-21 /usr/local/bin/clang++
+          if [ ! -e /usr/include/dispatch/dispatch.h ] && [ ! -e /usr/lib/swift/dispatch/dispatch.h ]; then
+            if [ -e /usr/share/swift/usr/lib/swift/dispatch/dispatch.h ]; then
+              sudo ln -sfn /usr/share/swift/usr/lib/swift /usr/lib/swift
+            else
+              DH=$(find /usr -maxdepth 6 -path '*/dispatch/dispatch.h' 2>/dev/null | head -n1 || true)
+              if [ -n "$DH" ]; then
+                sudo mkdir -p /usr/lib/swift
+                sudo ln -sfn "$(dirname "$(dirname "$DH")")" /usr/lib/swift/usr
+                [ -e /usr/lib/swift/dispatch/dispatch.h ] || sudo ln -sfn "$(dirname "$DH")" /usr/lib/swift/dispatch
+              else
+                sudo apt-get install -y --no-install-recommends libdispatch-dev \
+                  || sudo apt-get install -y --no-install-recommends swiftlang
+              fi
+            fi
+          fi
+          clang-21 --version
 
       - name: Build oneios-tool
         run: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
 
-      - name: Fetch reference sources (HID, display, GPU archives)
+      - name: Cache Linux XNU toolchain
+        uses: actions/cache@v4
+        with:
+          path: out/toolchain
+          key: ci-xnu-toolchain-${{ hashFiles('kernel/pins.sh', 'kernel/linux/setup-toolchain.sh') }}
+
+      - name: Fetch pinned sources, setup Linux toolchain, and fetch references
+        env:
+          XNU_LINUX_CLANG: /usr/bin/clang-21
+          CROSS_CLANG: /usr/bin/clang-21
         run: |
           set -euo pipefail
+          kernel/fetch.sh Droid-VM-UniXNU xnu-linux-toolchain
+          kernel/linux/setup-toolchain.sh
+          kernel/linux/unixnu-layout.sh
+          for s in xcrun plutil codesign csh; do
+            if [ ! -e "/usr/bin/$s" ] && [ -e "$PWD/out/toolchain/unixnu/usrbin/$s" ]; then
+              sudo ln -sfn "$PWD/out/toolchain/unixnu/usrbin/$s" "/usr/bin/$s"
+            fi
+          done
+          [ -e /bin/csh ] || sudo ln -sfn /usr/bin/tcsh /bin/csh
+          CROSS_CLANG=/usr/bin/clang-21 kernel/linux/clang-wrapper -arch arm64e -mkernel -### -c -x c /dev/null -o /dev/null 2>&1 | grep -q -- '"-fptrauth-calls"'
           scripts/setup/get-references.sh NativeHidInput NativeMobileDisplay NativeAdreno AdrenoPM4 ArmSmmu4K NativeMetal XnuPrelink
           scripts/setup/get-references.sh -l
 
@@ -41,17 +83,21 @@ jobs:
         env:
           HOSTED_OUT: a07
           ONEIOS_OS_PROFILE: ios-27.0.1-24A446
-          ALLOW_XCODE: '1'
           JOBS: '4'
+          XNU_LINUX_CLANG: /usr/bin/clang-21
+          CROSS_CLANG: /usr/bin/clang-21
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           export ONEIOS_TOOL="$PWD/tools/oneios-tool/target/release/oneios-tool"
-          export XCODE_APP="$(dirname "$(dirname "$(xcode-select -p)")")"
-          echo "Using XCODE_APP=$XCODE_APP"
           if ! "$ONEIOS_TOOL" kernel hosted-build --root "$PWD" --name a07 --profile ios-27.0.1-24A446 --jobs 4 --crypto source --tool "$ONEIOS_TOOL"; then
             echo "=== KERNEL LOG ERRORS ==="
-            grep -n -C 3 -E 'error:|Error |Traceback|not found|No such|Undefined symbols' out/kernel-hosted-a07/unixnu/oneios/ios-27.0.1-24A446/oneios_hosted/logs/*.log 2>/dev/null | tail -n 120 || true
+            LOGS=out/kernel-hosted-a07/unixnu/oneios/ios-27.0.1-24A446/oneios_hosted/logs
+            ls -la "$LOGS" 2>/dev/null || true
+            for f in "$LOGS"/archive-*.log "$LOGS"/kernel.log; do
+              [ -f "$f" ] && { echo "--- $f (tail 40) ---"; tail -n 40 "$f"; } || true
+            done
+            grep -n -C 3 -E 'error:|Error |missing|fatal error' "$LOGS"/kernel-bootstrap.log 2>/dev/null | head -n 40 || true
             exit 1
           fi
           ls -lh out/kernel/current-hosted-a07/xnu.macho out/kernel/current-hosted-a07/xnu.macho.build.json
