@@ -507,6 +507,8 @@ darwin_venus_destroy(struct vn_renderer *renderer,
 
 static char g_darwin_venus_err[256] = "not_called";
 
+const char *oneios_darwin_venus_last_error(void);
+
 __attribute__((visibility("default"))) const char *
 oneios_darwin_venus_last_error(void)
 {
