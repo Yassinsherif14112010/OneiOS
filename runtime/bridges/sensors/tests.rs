@@ -207,6 +207,7 @@ fn hub() -> Hub {
     Hub {
         found: Found::default(),
         sensors: Mutex::new(Vec::new()),
+        hal: None,
         hz: 50,
         coalesce_motion: false,
         wake: eventfd().unwrap(),

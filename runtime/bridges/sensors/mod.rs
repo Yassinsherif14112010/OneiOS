@@ -675,11 +675,11 @@ impl Hub {
                 br_info!(
                     "sensors: HAL {}: handle {} {:?} ({})",
                     kind.name(),
-                    info.handle,
+                    info.sensor_handle,
                     info.name,
                     info.vendor
                 );
-                handle_map.insert(info.handle, (kind, info.max_range));
+                handle_map.insert(info.sensor_handle, (kind, info.max_range));
                 found.sensors.push((kind, Suid::default(), format!("{} ({})", info.name, info.vendor)));
             }
         }
