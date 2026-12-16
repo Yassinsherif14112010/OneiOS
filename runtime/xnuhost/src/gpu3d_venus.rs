@@ -226,7 +226,7 @@ impl Gpu3d for VenusRenderer {
         if st.contexts.contains_key(&ctx) {
             return Err(Errno(libc::EEXIST));
         }
-        if self.vkr_active && !venus_sys::create_context(ctx, 0, name) {
+        if self.vkr_active && !venus_sys::create_context(ctx, capset, name) {
             return Err(Errno(libc::EIO));
         }
         st.contexts.insert(ctx, VenusContext { _name: name.to_vec(), attached: HashSet::new() });
