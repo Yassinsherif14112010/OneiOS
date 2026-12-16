@@ -306,6 +306,10 @@ xcrun nm -gU "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" | grep -q '_vkGet
   echo "metal-mali: libvulkan_virtio.dylib missing exported _vkGetInstanceProcAddr" >&2
   exit 1
 }
+xcrun nm -gU "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" | grep -q '_vkGetDeviceProcAddr' || {
+  echo "metal-mali: libvulkan_virtio.dylib missing exported _vkGetDeviceProcAddr" >&2
+  exit 1
+}
 
 UNRESOLVED=$(xcrun nm -m "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" \
   | grep '(undefined)' | grep -v '(from ' \
