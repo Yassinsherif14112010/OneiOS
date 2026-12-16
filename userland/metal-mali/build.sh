@@ -95,7 +95,7 @@ m = m.replace(
     "if not with_platform_windows\n  libvn_files += files('vn_renderer_vtest.c')\nendif",
     "if host_machine.system() == 'darwin'\n"
     "  libvn_files += files('vn_renderer_darwin.c')\n"
-    "  vn_deps += dependency('appleframeworks', modules : ['IOKit', 'CoreFoundation'])\n"
+    "  vn_deps += [dependency('appleframeworks', modules : ['IOKit', 'CoreFoundation']), idep_vtn]\n"
     "elif not with_platform_windows\n"
     "  libvn_files += files('vn_renderer_vtest.c')\n"
     "endif",
@@ -312,7 +312,7 @@ if [ "$UNRESOLVED_COUNT" -eq 0 ]; then
   echo "metal-mali: no dynamically looked up symbols; did -Wl,-undefined,dynamic_lookup apply?" >&2
   exit 1
 fi
-grep -vE '^_(vk_|vn_|vtn_|wsi_)' "$OUT/undefined.txt" > "$OUT/unexpected.txt" || true
+grep -vE '^_(vk_|vn_|wsi_)' "$OUT/undefined.txt" > "$OUT/unexpected.txt" || true
 if [ -s "$OUT/unexpected.txt" ]; then
   echo "metal-mali: unexpected dynamically looked up symbols (first 30):" >&2
   head -n 30 "$OUT/unexpected.txt" >&2
