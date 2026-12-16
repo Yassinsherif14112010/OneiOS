@@ -302,6 +302,11 @@ ninja -C "$BUILD" -j "$JOBS" \
   src/gallium/targets/oneios-gl/OneiOSRadeonGL.bin \
   src/gallium/targets/air-metal/libOneiOSMaliAir.dylib
 
+xcrun nm -gU "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" | grep -q '_vkGetInstanceProcAddr' || {
+  echo "metal-mali: libvulkan_virtio.dylib missing exported _vkGetInstanceProcAddr" >&2
+  exit 1
+}
+
 UNRESOLVED=$(xcrun nm -m "$BUILD/src/virtio/vulkan/libvulkan_virtio.dylib" \
   | grep '(undefined)' | grep -v '(from ' \
   | sed -E 's/^.*external //' | awk '{print $1}' || true)

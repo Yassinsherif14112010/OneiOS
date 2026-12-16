@@ -612,3 +612,13 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    *renderer = &gpu->base;
    return VK_SUCCESS;
 }
+
+extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName);
+
+/* Zink dlopen(@loader_path/libvulkan_virtio.dylib) looks up vkGetInstanceProcAddr directly. */
+__attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetInstanceProcAddr(VkInstance instance, const char *pName)
+{
+   return vk_icdGetInstanceProcAddr(instance, pName);
+}
