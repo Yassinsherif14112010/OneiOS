@@ -505,15 +505,28 @@ darwin_venus_destroy(struct vn_renderer *renderer,
    vk_free(alloc, gpu);
 }
 
+static char g_darwin_venus_err[256] = "not_called";
+
+__attribute__((visibility("default"))) const char *
+oneios_darwin_venus_last_error(void)
+{
+   return g_darwin_venus_err;
+}
+
+#define SET_ERR(fmt, ...) snprintf(g_darwin_venus_err, sizeof(g_darwin_venus_err), fmt, ##__VA_ARGS__)
+
 VkResult
 vn_renderer_create_darwin(struct vn_instance *instance,
                           const VkAllocationCallbacks *alloc,
                           struct vn_renderer **renderer)
 {
+   SET_ERR("enter");
    struct darwin_venus *gpu =
       vk_zalloc(alloc, sizeof(*gpu), VN_DEFAULT_ALIGN, VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE);
-   if (!gpu)
+   if (!gpu) {
+      SET_ERR("oom");
       return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
 
    gpu->instance = instance;
    pthread_mutex_init(&gpu->lock, NULL);
@@ -521,6 +534,7 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    io_service_t svc = IOServiceGetMatchingService(
       kIOMainPortDefault, IOServiceMatching("IOAcceleratorES"));
    if (!svc) {
+      SET_ERR("IOAcceleratorES_not_found");
       vn_log(instance, "darwin-venus: IOAcceleratorES not found");
       vk_free(alloc, gpu);
       return VK_ERROR_INITIALIZATION_FAILED;
@@ -529,6 +543,7 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    IOReturn kr = IOServiceOpen(svc, mach_task_self(), DROIDVM_VIRTGPU_OPEN_TYPE, &gpu->conn);
    IOObjectRelease(svc);
    if (kr != kIOReturnSuccess || !gpu->conn) {
+      SET_ERR("IOServiceOpen_0x4149_kr=0x%x", kr);
       vn_log(instance, "darwin-venus: IOServiceOpen(0x4149) failed: 0x%x", kr);
       vk_free(alloc, gpu);
       return VK_ERROR_INITIALIZATION_FAILED;
@@ -542,6 +557,7 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    kr = darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_GET_CAPS, &caps_req, sizeof(caps_req), NULL, 0, &gpu->capset, &caps_sz);
    if (kr != kIOReturnSuccess || caps_sz < 16) {
+      SET_ERR("GET_CAPS_kr=0x%x_sz=%zu_exp=%zu", kr, caps_sz, sizeof(gpu->capset));
       vn_log(instance, "darwin-venus: GET_CAPS(VENUS=4) failed: 0x%x (sz=%zu)", kr, caps_sz);
       IOServiceClose(gpu->conn);
       vk_free(alloc, gpu);
@@ -557,12 +573,14 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    kr = darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_CONTEXT_INIT, &ctx_req, sizeof(ctx_req), NULL, 0, &ctx_reply, &ctx_sz);
    if (kr != kIOReturnSuccess) {
+      SET_ERR("CTX_INIT_kr=0x%x_sz=%zu", kr, ctx_sz);
       vn_log(instance, "darwin-venus: CONTEXT_INIT(VENUS=4) failed: 0x%x", kr);
       IOServiceClose(gpu->conn);
       vk_free(alloc, gpu);
       return VK_ERROR_INITIALIZATION_FAILED;
    }
    gpu->context_id = ctx_reply.context_id;
+   SET_ERR("ok_ctx=%u_wire=%u_caps=%zu", gpu->context_id, gpu->capset.wire_format_version, caps_sz);
 
    struct vn_renderer_info *info = &gpu->base.info;
    info->has_dma_buf_import = false;
