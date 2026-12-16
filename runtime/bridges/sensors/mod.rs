@@ -18,6 +18,7 @@
 //! change. The legacy path offers one guest motion frame per accelerometer sample. The coalesced path bounds
 //! attempts at the configured cadence even if the hub delivers more samples.
 
+pub mod hal;
 pub mod pb;
 pub mod qrtr;
 pub mod sns;
@@ -426,9 +427,16 @@ pub struct Found {
 }
 
 /// An open sensor hub.
+struct HalBackend {
+    conn: hal::SensorsHal,
+    handle_map: std::collections::HashMap<i32, (Kind, f32)>,
+    queues: Mutex<Option<Arc<hal::InitializedQueues>>>,
+}
+
 pub struct Hub {
     found: Found,
     sensors: Mutex<Vec<Sensor>>,
+    hal: Option<HalBackend>,
     hz: u32,
     coalesce_motion: bool,
     wake: OwnedFd,
@@ -519,14 +527,26 @@ impl Hub {
     /// Finds the SNS service and the sensors; streams nothing. Err: why the hub cannot be used (no QRTR, no service
     /// 400, no sensor answered).
     pub fn open(o: &Options) -> Result<Hub, String> {
-        let control = Socket::open().map_err(|e| format!("socket(AF_QIPCRTR): {}", xh_core::sys::error_text(&e)))?;
-        let servers = control
-            .lookup(sns::SERVICE, o.timeout)
-            .map_err(|e| format!("the QRTR name server: {}", xh_core::sys::error_text(&e)))?;
-        drop(control);
-        let Some(service) = servers.first().copied() else {
-            return Err("the QRTR name server has no service 400 (the sensor hub's SNS client service)".into());
+        let control = match Socket::open() {
+            Ok(c) => c,
+            Err(e) => {
+                br_info!("sensors: socket(AF_QIPCRTR) unavailable ({}); trying Treble ISensors HAL", xh_core::sys::error_text(&e));
+                return Self::open_hal(o);
+            }
         };
+        let servers = match control.lookup(sns::SERVICE, o.timeout) {
+            Ok(s) if !s.is_empty() => s,
+            Ok(_) => {
+                br_info!("sensors: no QRTR service 400; trying Treble ISensors HAL");
+                return Self::open_hal(o);
+            }
+            Err(e) => {
+                br_info!("sensors: QRTR lookup failed ({}); trying Treble ISensors HAL", xh_core::sys::error_text(&e));
+                return Self::open_hal(o);
+            }
+        };
+        drop(control);
+        let service = servers[0];
         let mut found = Found { service, ..Found::default() };
         let mut sensors = Vec::new();
         let kinds: Vec<Kind> = KINDS
@@ -625,6 +645,56 @@ impl Hub {
         Ok(Hub {
             found,
             sensors: Mutex::new(sensors),
+            hal: None,
+            hz: o.hz.clamp(5, 200),
+            coalesce_motion: o.coalesce_motion,
+            wake,
+            active: AtomicBool::new(true),
+            stop: AtomicBool::new(false),
+            counts: Counts::default(),
+            thread: Mutex::new(None),
+        })
+    }
+
+    fn open_hal(o: &Options) -> Result<Hub, String> {
+        let conn = hal::SensorsHal::open(None)?;
+        let list = conn.get_sensors_list().map_err(|rc| format!("ISensors::getSensorsList failed ({rc})"))?;
+        let mut found = Found::default();
+        let mut handle_map = std::collections::HashMap::new();
+        for kind in KINDS {
+            let wanted = match kind {
+                Kind::Accel | Kind::Gyro | Kind::Mag => o.motion,
+                Kind::Light => o.light,
+                Kind::Pressure => o.pressure,
+                Kind::Proximity => o.proximity,
+            };
+            if !wanted {
+                continue;
+            }
+            if let Some(info) = hal::pick_primary_sensor(&list, kind) {
+                br_info!(
+                    "sensors: HAL {}: handle {} {:?} ({})",
+                    kind.name(),
+                    info.handle,
+                    info.name,
+                    info.vendor
+                );
+                handle_map.insert(info.handle, (kind, info.max_range));
+                found.sensors.push((kind, Suid::default(), format!("{} ({})", info.name, info.vendor)));
+            }
+        }
+        if handle_map.is_empty() {
+            return Err("ISensors HAL reported no matching accel/gyro/mag/light/pressure/proximity sensors".into());
+        }
+        let wake = eventfd().map_err(|e| format!("eventfd: {}", xh_core::sys::error_text(&e)))?;
+        Ok(Hub {
+            found,
+            sensors: Mutex::new(Vec::new()),
+            hal: Some(HalBackend {
+                conn,
+                handle_map,
+                queues: Mutex::new(None),
+            }),
             hz: o.hz.clamp(5, 200),
             coalesce_motion: o.coalesce_motion,
             wake,
@@ -668,6 +738,11 @@ impl Hub {
         let one = 1u64.to_ne_bytes();
         // SAFETY: 8 bytes to our eventfd.
         let _ = unsafe { libc::write(self.wake.as_raw_fd(), one.as_ptr().cast(), 8) };
+        if let Some(hal) = &self.hal {
+            if let Some(q) = lock(&hal.queues).as_ref() {
+                q.request_stop();
+            }
+        }
     }
 
     /// Streams on (iOS's display on) or off.
@@ -722,7 +797,74 @@ impl Hub {
         }
     }
 
+    fn set_hal_active(hal: &HalBackend, handles: &[(i32, Kind)], period_ns: i64, on: bool) {
+        for &(handle, kind) in handles {
+            if on {
+                let p = match kind {
+                    Kind::Mag => period_ns.max(40_000_000),
+                    Kind::Pressure => 1_000_000_000,
+                    _ => period_ns,
+                };
+                let _ = hal.conn.batch(handle, p, 0);
+                if let Err(rc) = hal.conn.activate(handle, true) {
+                    br_error!("sensors: HAL {} activate failed: {rc}", kind.name());
+                }
+            } else {
+                let _ = hal.conn.activate(handle, false);
+            }
+        }
+    }
+
+    fn worker_hal(&self, hal: &HalBackend, listeners: Listeners) {
+        let queues = match hal.conn.initialize(256, 64) {
+            Ok(q) => Arc::new(q),
+            Err(e) => {
+                br_error!("sensors: ISensors::initialize failed: {e}");
+                return;
+            }
+        };
+        *lock(&hal.queues) = Some(Arc::clone(&queues));
+        let handles: Vec<(i32, Kind)> = hal
+            .handle_map
+            .iter()
+            .filter_map(|(&h, &(kind, _))| match kind {
+                Kind::Pressure if listeners.pressure.is_none() => None,
+                Kind::Proximity if listeners.proximity.is_none() => None,
+                _ => Some((h, kind)),
+            })
+            .collect();
+        let period_ns = 1_000_000_000i64 / i64::from(self.hz.max(1));
+        let mut on = self.active.load(Relaxed);
+        Self::set_hal_active(hal, &handles, period_ns, on);
+        let mut m = Motion::default();
+        let mut events = Vec::with_capacity(64);
+        while !self.stop.load(Relaxed) {
+            let cur = self.active.load(Relaxed);
+            if cur != on {
+                on = cur;
+                Self::set_hal_active(hal, &handles, period_ns, on);
+            }
+            events.clear();
+            match queues.drain_events(&mut events, true, 100_000_000) {
+                Ok(true) if !events.is_empty() => {
+                    hal::dispatch_events(&events, &hal.handle_map, &mut m, &listeners);
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    br_error!("sensors: HAL FMQ drain failed: {e}");
+                    break;
+                }
+            }
+        }
+        Self::set_hal_active(hal, &handles, period_ns, false);
+        *lock(&hal.queues) = None;
+    }
+
     fn worker(&self, listeners: Listeners) {
+        if let Some(hal) = &self.hal {
+            self.worker_hal(hal, listeners);
+            return;
+        }
         let mut sensors = std::mem::take(&mut *lock(&self.sensors));
         sensors.retain(|sensor| match sensor.kind {
             Kind::Pressure => listeners.pressure.is_some(),

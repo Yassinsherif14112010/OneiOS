@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'runtime/Cargo.toml'
+      - 'runtime/bridges/**'
       - 'runtime/package/**'
       - 'runtime/xnuhost/Cargo.toml'
       - 'runtime/xnuhost/venus/**'
@@ -41,8 +42,10 @@ jobs:
           cc -Wall -Wextra -Werror kernel/patches/oneios-hosted/gpu/tests/test_choice.c -o /tmp/test_choice
           /tmp/test_choice
 
-      - name: Run host unit tests for gpu3d_venus (with virglrenderer Venus linked)
-        run: cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
+      - name: Run host unit tests for onebridges sensors/hal and gpu3d_venus
+        run: |
+          cargo test --manifest-path runtime/Cargo.toml -p onebridges --lib sensors
+          cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
 
       - name: Cache pinned Android NDK 28.2
         uses: actions/cache@v4

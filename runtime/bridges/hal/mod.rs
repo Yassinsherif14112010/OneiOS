@@ -21,6 +21,7 @@ pub mod aidl;
 pub mod binder;
 pub mod binderfs;
 pub mod fake;
+pub mod fmq;
 pub mod hidl;
 #[cfg(test)]
 pub(crate) mod test_c;
