@@ -530,7 +530,10 @@ impl Hub {
         let control = match Socket::open() {
             Ok(c) => c,
             Err(e) => {
-                br_info!("sensors: socket(AF_QIPCRTR) unavailable ({}); trying Treble ISensors HAL", xh_core::sys::error_text(&e));
+                br_info!(
+                    "sensors: socket(AF_QIPCRTR) unavailable ({}); trying Treble ISensors HAL",
+                    xh_core::sys::error_text(&e)
+                );
                 return Self::open_hal(o);
             }
         };
@@ -690,11 +693,7 @@ impl Hub {
         Ok(Hub {
             found,
             sensors: Mutex::new(Vec::new()),
-            hal: Some(HalBackend {
-                conn,
-                handle_map,
-                queues: Mutex::new(None),
-            }),
+            hal: Some(HalBackend { conn, handle_map, queues: Mutex::new(None) }),
             hz: o.hz.clamp(5, 200),
             coalesce_motion: o.coalesce_motion,
             wake,
