@@ -636,6 +636,9 @@ vn_renderer_create_darwin(struct vn_instance *instance,
 extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName);
 
+extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vn_GetDeviceProcAddr(VkDevice device, const char *pName);
+
 /* Zink dlopen(@loader_path/libvulkan_virtio.dylib) looks up vkGetInstanceProcAddr and vkGetDeviceProcAddr. */
 __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetInstanceProcAddr(VkInstance instance, const char *pName)
@@ -646,8 +649,5 @@ vkGetInstanceProcAddr(VkInstance instance, const char *pName)
 __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetDeviceProcAddr(VkDevice device, const char *pName)
 {
-   static PFN_vkGetDeviceProcAddr fn = NULL;
-   if (!fn)
-      fn = (PFN_vkGetDeviceProcAddr)vk_icdGetInstanceProcAddr(VK_NULL_HANDLE, "vkGetDeviceProcAddr");
-   return fn ? fn(device, pName) : NULL;
+   return vn_GetDeviceProcAddr(device, pName);
 }
