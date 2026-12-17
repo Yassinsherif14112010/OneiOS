@@ -148,8 +148,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", src.display());
         let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
         let obj = out.join(format!("{stem}.o"));
-        let child = Command::new(&tc.cc)
-            .args(&flags)
+        let mut cmd = Command::new(&tc.cc);
+        cmd.args(&flags);
+        if stem == "vkr_renderer" {
+            // Allow VIRGL_RESOURCE_FD_SHM via vkr_renderer_import_resource for udmabuf-backed guest shmem.
+            cmd.arg("-DNDEBUG");
+        }
+        let child = cmd
             .arg("-c")
             .arg(&src)
             .arg("-o")

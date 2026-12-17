@@ -328,13 +328,25 @@ impl Gpu3d for VenusRenderer {
                 let chunks = gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries)?;
                 if self.vkr_active {
                     if let Some(first) = chunks.first() {
-                        // SAFETY: dup'ing udmabuf fd because virglrenderer takes ownership on import.
+                        // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
                         let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
-                        if dup_fd < 0 || !venus_sys::import_dmabuf(ctx, res, dup_fd, first.size) {
-                            if dup_fd >= 0 {
+                        if dup_fd < 0 {
+                            return Err(Errno(libc::EIO));
+                        }
+                        let ok = if blob_id == 0 {
+                            let res_ok = venus_sys::import_shm(ctx, res, dup_fd, first.size);
+                            // SAFETY: `vkr_context_import_resource_from_shm` does not close `dup_fd`.
+                            unsafe { libc::close(dup_fd) };
+                            res_ok
+                        } else {
+                            let res_ok = venus_sys::import_dmabuf(ctx, res, dup_fd, first.size);
+                            if !res_ok {
                                 // SAFETY: closing dup_fd after failed import.
                                 unsafe { libc::close(dup_fd) };
                             }
+                            res_ok
+                        };
+                        if !ok {
                             return Err(Errno(libc::EIO));
                         }
                     }

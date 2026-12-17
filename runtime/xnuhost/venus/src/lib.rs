@@ -170,6 +170,21 @@ pub fn import_dmabuf(ctx_id: u32, res_id: u32, dmabuf_fd: c_int, size: u64) -> b
     }
 }
 
+/// Imports a mappable fd (`udmabuf`/`memfd`) as SHM (`VIRGL_RESOURCE_FD_SHM`) into `ctx_id`.
+/// Note: `virglrenderer` mmaps `shm_fd` and does not take ownership of the fd.
+pub fn import_shm(ctx_id: u32, res_id: u32, shm_fd: c_int, size: u64) -> bool {
+    #[cfg(venus)]
+    {
+        // SAFETY: `shm_fd` is a valid mmap-able file descriptor.
+        unsafe { vkr_renderer_import_resource(ctx_id, res_id, VIRGL_RESOURCE_FD_SHM, shm_fd, size) }
+    }
+    #[cfg(not(venus))]
+    {
+        let _ = (ctx_id, res_id, shm_fd, size);
+        false
+    }
+}
+
 /// Destroys a Venus resource in `ctx_id`.
 pub fn destroy_resource(ctx_id: u32, res_id: u32) {
     #[cfg(venus)]
