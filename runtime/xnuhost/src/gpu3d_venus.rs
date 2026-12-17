@@ -23,6 +23,8 @@ pub const VENUS_CAPSET_SIZE: usize = 64;
 
 /// Global retire callback bridge for C `vkr_renderer_retire_fence_callback_type`.
 static VENUS_RETIRE: OnceLock<Mutex<Option<Retire>>> = OnceLock::new();
+/// Global logger bridge for C `virgl_log_callback_type`.
+static VENUS_LOG: OnceLock<LogFn> = OnceLock::new();
 
 unsafe extern "C" fn vkr_retire_trampoline(ctx_id: u32, ring_idx: u32, fence_id: u64) {
     if let Some(lock) = VENUS_RETIRE.get() {
@@ -30,6 +32,21 @@ unsafe extern "C" fn vkr_retire_trampoline(ctx_id: u32, ring_idx: u32, fence_id:
         if let Some(f) = cb {
             f(ctx_id, ring_idx, fence_id);
         }
+    }
+}
+
+unsafe extern "C" fn vkr_log_trampoline(
+    level: u32,
+    message: *const std::ffi::c_char,
+    _user_data: *mut std::ffi::c_void,
+) {
+    if message.is_null() {
+        return;
+    }
+    if let Some(log) = VENUS_LOG.get() {
+        // SAFETY: `message` is a valid NUL-terminated C string from virglrenderer.
+        let s = unsafe { std::ffi::CStr::from_ptr(message) }.to_string_lossy();
+        log(level.min(u8::MAX as u32) as u8, &format!("gpu: venus: vkr: {}", s.trim_end()));
     }
 }
 
@@ -181,7 +198,11 @@ pub fn open(
     let lib = probe_vulkan_loader()?;
     let mut vkr_active = false;
     if venus_sys::AVAILABLE {
-        let cbs = venus_sys::VkrRendererCallbacks { debug_logger: None, retire_fence: Some(vkr_retire_trampoline) };
+        let _ = VENUS_LOG.set(log);
+        let cbs = venus_sys::VkrRendererCallbacks {
+            debug_logger: Some(vkr_log_trampoline),
+            retire_fence: Some(vkr_retire_trampoline),
+        };
         let flags = venus_sys::VKR_RENDERER_THREAD_SYNC | venus_sys::VKR_RENDERER_ASYNC_FENCE_CB;
         if venus_sys::renderer_init(flags, &cbs) {
             vkr_active = true;
@@ -252,6 +273,7 @@ impl Gpu3d for VenusRenderer {
             return Err(Errno(libc::ENOENT));
         }
         if self.vkr_active && !venus_sys::submit_cmd(ctx, commands) {
+            (self._log)(0, &format!("gpu: venus: submit_cmd failed (ctx={ctx}, len={})", commands.len()));
             return Err(Errno(libc::EIO));
         }
         Ok(())
