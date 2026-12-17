@@ -198,6 +198,11 @@ pub fn open(
     let lib = probe_vulkan_loader()?;
     let mut vkr_active = false;
     if venus_sys::AVAILABLE {
+        if std::env::var_os("VKR_DEBUG").is_none() {
+            // Enable Virglrenderer's /dev/udmabuf allocator for Mali host-visible memory.
+            // SAFETY: single-threaded startup before `vkr_renderer_init` spawns worker threads.
+            unsafe { libc::setenv(c"VKR_DEBUG".as_ptr(), c"udmabuf".as_ptr(), 0) };
+        }
         let _ = VENUS_LOG.set(log);
         let cbs = venus_sys::VkrRendererCallbacks {
             debug_logger: Some(vkr_log_trampoline),
