@@ -37,6 +37,11 @@ pub struct VirglResourceVulkanInfo {
 extern "C" {
     pub fn vkr_get_capset(capset: *mut c_void, flags: u32) -> usize;
     pub fn vkr_renderer_init(flags: u32, cbs: *const VkrRendererCallbacks) -> bool;
+    pub fn virgl_log_set_handler(
+        cb: VirglLogCallback,
+        user_data: *mut c_void,
+        free_user_data_cb: *const c_void,
+    );
     pub fn vkr_renderer_fini();
     pub fn vkr_renderer_create_context(ctx_id: u32, ctx_flags: u32, nlen: u32, name: *const c_char) -> bool;
     pub fn vkr_renderer_destroy_context(ctx_id: u32);
@@ -82,7 +87,12 @@ pub fn renderer_init(flags: u32, cbs: &VkrRendererCallbacks) -> bool {
     #[cfg(venus)]
     {
         // SAFETY: `cbs` points to a valid `VkrRendererCallbacks` struct for the duration of the call.
-        unsafe { vkr_renderer_init(flags, cbs) }
+        unsafe {
+            if cbs.debug_logger.is_some() {
+                virgl_log_set_handler(cbs.debug_logger, std::ptr::null_mut(), std::ptr::null());
+            }
+            vkr_renderer_init(flags, cbs)
+        }
     }
     #[cfg(not(venus))]
     {
