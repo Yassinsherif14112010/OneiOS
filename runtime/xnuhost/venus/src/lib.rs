@@ -42,6 +42,7 @@ extern "C" {
         user_data: *mut c_void,
         free_user_data_cb: *const c_void,
     );
+    pub fn virgl_set_log_level(log_level: u32);
     pub fn vkr_renderer_fini();
     pub fn vkr_renderer_create_context(ctx_id: u32, ctx_flags: u32, nlen: u32, name: *const c_char) -> bool;
     pub fn vkr_renderer_destroy_context(ctx_id: u32);
@@ -89,6 +90,7 @@ pub fn renderer_init(flags: u32, cbs: &VkrRendererCallbacks) -> bool {
         // SAFETY: `cbs` points to a valid `VkrRendererCallbacks` struct for the duration of the call.
         unsafe {
             if cbs.debug_logger.is_some() {
+                virgl_set_log_level(1); // VIRGL_LOG_LEVEL_INFO
                 virgl_log_set_handler(cbs.debug_logger, std::ptr::null_mut(), std::ptr::null());
             }
             vkr_renderer_init(flags, cbs)
