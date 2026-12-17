@@ -1629,6 +1629,15 @@ texture_of_shape(struct rwa_device *device, const struct rwa_texture_shape *shap
     * caps->fake_sw_msaa, which asks the frontend to pretend with one sample).
     */
    if (!device->screen->is_format_supported(device->screen, fmt->pipe, target,
+                                            query_samples, query_samples, bind) &&
+       shape->usage == 0 && (bind & PIPE_BIND_SHADER_IMAGE) &&
+       device->screen->is_format_supported(device->screen, fmt->pipe, target,
+                                           query_samples, query_samples,
+                                           bind & ~PIPE_BIND_SHADER_IMAGE)) {
+      write = false;
+      bind &= ~PIPE_BIND_SHADER_IMAGE;
+   }
+   if (!device->screen->is_format_supported(device->screen, fmt->pipe, target,
                                             query_samples, query_samples, bind)) {
       char ms[48] = "";
       if (query_samples)

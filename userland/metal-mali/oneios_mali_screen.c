@@ -18,6 +18,7 @@
 struct pipe_screen *
 oneios_mali_screen_create(char *why, size_t why_size)
 {
+   setenv("MESA_GLES_VERSION_OVERRIDE", "3.0", 0);
    struct pipe_screen *screen = zink_create_screen(NULL, NULL);
    if (!screen) {
       if (why && why_size) {
