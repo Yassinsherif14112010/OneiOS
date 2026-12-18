@@ -12,8 +12,8 @@ use crate::gpu3d::{
     self, Chunk, Entry, Errno, Gpu3d, LogFn, Retire, BLOB_GUEST, BLOB_HOST3D, BLOB_HOST3D_GUEST, CAPSET_VENUS,
     MAP_CACHE_CACHED,
 };
-use std::collections::HashSet;
-use std::os::fd::AsRawFd;
+use std::collections::{HashMap, HashSet};
+use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Venus wire protocol version advertised in `virgl_renderer_capset_venus`.
