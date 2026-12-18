@@ -123,6 +123,13 @@ z = z.replace(
     '#if defined(__APPLE__) && !defined(ONEIOS_ZINK_VENUS)\n#include "MoltenVK/mvk_vulkan.h"',
     1,
 )
+old_fp = """      if (screen->info.have_KHR_format_feature_flags2 || screen->info.have_vulkan13) {
+         screen->format_props[pformat].linearTilingFeatures = props3.linearTilingFeatures;"""
+new_fp = """      if ((screen->info.have_KHR_format_feature_flags2 || screen->info.have_vulkan13) &&
+          (props3.linearTilingFeatures || props3.optimalTilingFeatures || props3.bufferFeatures)) {
+         screen->format_props[pformat].linearTilingFeatures = props3.linearTilingFeatures;"""
+assert old_fp in z, "zink_init_format_props props3 snippet not found"
+z = z.replace(old_fp, new_fp, 1)
 zs.write_text(z)
 
 # Guard MoltenVK/mvk_vulkan.h in zink_instance.py (and any other zink templates/sources)

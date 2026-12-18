@@ -403,6 +403,18 @@ darwin_venus_submit(struct vn_renderer *renderer,
                     const struct vn_renderer_submit_batch *batch)
 {
    struct darwin_venus *gpu = (struct darwin_venus *)renderer;
+   if (!batch->cs_size || !batch->cs_data) {
+      for (uint32_t i = 0; i < batch->sync_count; i++) {
+         struct darwin_venus_sync *dsync =
+            (struct darwin_venus_sync *)batch->syncs[i];
+         pthread_mutex_lock(&dsync->lock);
+         if (batch->sync_values[i] > dsync->value)
+            dsync->value = batch->sync_values[i];
+         pthread_cond_broadcast(&dsync->cond);
+         pthread_mutex_unlock(&dsync->lock);
+      }
+      return VK_SUCCESS;
+   }
    uint32_t flags = batch->sync_count > 0 ? DROIDVM_VIRTGPU_EXEC_FENCE : 0;
 
    struct droidvm_virtgpu_execbuffer req = {
