@@ -162,6 +162,7 @@ fn main() {
    if (added_ext)\n\
       ci->pNext = &local_ext;\n\
    if (!vkr_image_create_and_add(dispatch->data, args) && added_ext) {\n\
+      vkr_log(\"vkCreateImage ext failed ret=%d fmt=%d usage=0x%x tiling=%d, retrying without ext\", args->ret, ci->format, ci->usage, ci->tiling);\n\
       ci->pNext = local_ext.pNext;\n\
       vkr_image_create_and_add(dispatch->data, args);\n\
    }";
@@ -183,7 +184,13 @@ fn main() {
       }\n\
    }\n\
    struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);\n\
-   if (!mem || ctx->ctx_id == 16) {\n\
+   if (!mem) {\n\
+      VkMemoryFdPropertiesKHR fp = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };\n\
+      VkResult fdr = (local_import_info.fd >= 0) ? dev->proc_table.GetMemoryFdPropertiesKHR(dev->base.handle.device, local_import_info.handleType, local_import_info.fd, &fp) : -1;\n\
+      off_t fsz = (local_import_info.fd >= 0) ? lseek(local_import_info.fd, 0, SEEK_END) : -1;\n\
+      VkMemoryDedicatedAllocateInfo *ded = vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);\n\
+      vkr_log(\"alloc FAIL ctx=%u memType=%u size=%llu fsz=%lld fdr=%d fdBits=0x%x dedImg=%p dedBuf=%p ret=%d\", ctx->ctx_id, alloc_info->memoryTypeIndex, (unsigned long long)alloc_info->allocationSize, (long long)fsz, fdr, fp.memoryTypeBits, ded ? (void*)ded->image : NULL, ded ? (void*)ded->buffer : NULL, args->ret);\n\
+   } else if (ctx->ctx_id == 16) {\n\
       vkr_log(\"alloc ctx=%u memType=%u props=0x%x size=%llu import=%d -> ret=%d ok=%d\", ctx->ctx_id, alloc_info->memoryTypeIndex, property_flags, (unsigned long long)alloc_info->allocationSize, res_info != NULL, args->ret, mem != NULL);\n\
    }";
             let patched = txt.replacen(needle, repl, 1);

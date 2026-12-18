@@ -359,6 +359,10 @@ impl Gpu3d for VenusRenderer {
             BLOB_HOST3D_GUEST => {
                 let chunks = gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries)?;
                 if self.vkr_active {
+                    if chunks.len() > 1 {
+                        let total: u64 = chunks.iter().map(|c| c.size).sum();
+                        eprintln!("xnuhost: gpu: venus: multi-chunk blob ctx={ctx} res={res} chunks={} first={} total={total}", chunks.len(), chunks[0].size);
+                    }
                     if let Some(first) = chunks.first() {
                         // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
                         let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
