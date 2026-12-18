@@ -620,6 +620,7 @@ vn_renderer_create_darwin(struct vn_instance *instance,
    info->has_timeline_sync = true;
    info->has_implicit_fencing = false;
    info->has_guest_handle = true;
+   info->has_guest_vram = true;
    info->max_timeline_count = DARWIN_VENUS_MAX_RINGS;
 
    info->wire_format_version = gpu->capset.wire_format_version;
