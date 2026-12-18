@@ -717,6 +717,11 @@ impl Session {
                         gpu_log,
                     ) {
                         Ok(g) => {
+                            if config.boot_args.contains("oneios-gpu-metal=0") {
+                                config.boot_args = config.boot_args.replace("oneios-gpu-metal=0", "oneios-gpu-metal=1");
+                            } else {
+                                let _ = add_boot_arg(&mut config.boot_args, "oneios-gpu-metal=1");
+                            }
                             let _ = add_boot_arg(&mut config.boot_args, "oneios-gpu-mali=1");
                             logi!("gpu: 3D on venus (Mali-G57): CAPSET_VENUS active; oneios-gpu-mali=1");
                             match gl {
