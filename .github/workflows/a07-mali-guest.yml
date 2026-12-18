@@ -13,11 +13,11 @@ on:
 
 jobs:
   build-ios-venus-zink:
-    # macOS queues starve unpredictably; race fast Apple Silicon pools first.
+    # macOS queues starve unpredictably; race macos-latest plus Intel pools (macos-26-intel verified).
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-14, macos-26]
+        os: [macos-latest, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
