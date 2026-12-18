@@ -187,7 +187,7 @@ pub fn venus_open(
 // (/sys/module/udmabuf/parameters) but never more than 64 MiB and 1024, so every host splits a blob the way the phone
 // does.
 const MAX_BYTES: u64 = 64 << 20; // the kernel's defaults; a host that allows more is not given more
-const MAX_RUNS: u32 = 1024;
+const MAX_RUNS: u32 = 16384;
 static LIMIT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LIMIT_RUNS: AtomicU32 = AtomicU32::new(0);
 /// Persistent `/dev/udmabuf` device fd reused across blobs instead of open()+close() per blob.
@@ -218,6 +218,7 @@ fn parameter(name: &str) -> i64 {
 pub fn udmabuf_limits() -> (u64, u32) {
     if LIMIT_BYTES.load(Ordering::Relaxed) == 0 || LIMIT_RUNS.load(Ordering::Relaxed) == 0 {
         // Not readable (another SELinux domain) or absurd: the defaults.
+        let _ = std::fs::write("/sys/module/udmabuf/parameters/list_limit", "16384\n");
         let (mb, list) = (parameter("size_limit_mb"), parameter("list_limit"));
         let bytes = if mb > 0 && (mb as u64) < (MAX_BYTES >> 20) { (mb as u64) << 20 } else { MAX_BYTES };
         let runs = if list > 0 && (list as u64) < MAX_RUNS as u64 { list as u32 } else { MAX_RUNS };
