@@ -148,6 +148,19 @@ fn main() {
         println!("cargo:rerun-if-changed={}", src.display());
         let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
         let obj = out.join(format!("{stem}.o"));
+        let mut src_to_compile = src.clone();
+        if stem == "vkr_device_memory" {
+            let txt = fs::read_to_string(&src).unwrap();
+            let needle = "   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);";
+            let repl = "   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);\n\
+   if (!mem || ctx->ctx_id == 16) {\n\
+      vkr_log(\"alloc ctx=%u memType=%u props=0x%x size=%llu import=%d -> ret=%d ok=%d\", ctx->ctx_id, mem_type_index, property_flags, (unsigned long long)alloc_info->allocationSize, res_info != NULL, args->ret, mem != NULL);\n\
+   }";
+            let patched = txt.replacen(needle, repl, 1);
+            let diag_src = out.join("vkr_device_memory_diag.c");
+            fs::write(&diag_src, patched).unwrap();
+            src_to_compile = diag_src;
+        }
         let mut cmd = Command::new(&tc.cc);
         cmd.args(&flags);
         if stem == "vkr_renderer" {
@@ -156,7 +169,7 @@ fn main() {
         }
         let child = cmd
             .arg("-c")
-            .arg(&src)
+            .arg(&src_to_compile)
             .arg("-o")
             .arg(&obj)
             .spawn()
