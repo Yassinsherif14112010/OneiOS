@@ -35,15 +35,15 @@ mkdir -p "$OUT" "$DEST"
 
 if [ ! -d "$EXT/mesa-droidvm/.git" ]; then
   say "cloning Droid-VM/mesa at $MESA_PIN"
-  mkdir -p "$EXT"
-  git clone --filter=blob:none --no-checkout https://github.com/Droid-VM/mesa.git "$EXT/mesa-droidvm"
+  mkdir -p "$EXT/mesa-droidvm"
+  git -C "$EXT/mesa-droidvm" init -q
+  git -C "$EXT/mesa-droidvm" remote add origin https://github.com/Droid-VM/mesa.git
   git -C "$EXT/mesa-droidvm" fetch --depth 1 origin "$MESA_PIN"
-  git -C "$EXT/mesa-droidvm" checkout -q "$MESA_PIN"
+  git -C "$EXT/mesa-droidvm" checkout -q FETCH_HEAD
 fi
 
 rm -rf "$SRC"
-git clone -q --shared --no-checkout "$EXT/mesa-droidvm" "$SRC"
-git -C "$SRC" checkout -q "$MESA_PIN"
+cp -R "$EXT/mesa-droidvm" "$SRC"
 
 # 1. Inject Venus ICD, AIR compiler frontend, and OneiOSMaliGL frontend into Mesa
 cp "$HERE/vn_renderer_darwin.c" "$SRC/src/virtio/vulkan/vn_renderer_darwin.c"
