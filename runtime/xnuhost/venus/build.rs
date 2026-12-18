@@ -159,10 +159,13 @@ fn main() {
       .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,\n\
    };\n\
    bool added_ext = !vkr_find_struct(ci->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);\n\
+   struct vn_command_vkCreateImage saved_args = *args;\n\
    if (added_ext)\n\
       ci->pNext = &local_ext;\n\
    if (!vkr_image_create_and_add(dispatch->data, args) && added_ext) {\n\
       vkr_log(\"vkCreateImage ext failed ret=%d fmt=%d usage=0x%x tiling=%d, retrying without ext\", args->ret, ci->format, ci->usage, ci->tiling);\n\
+      *args = saved_args;\n\
+      ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
       ci->pNext = local_ext.pNext;\n\
       vkr_image_create_and_add(dispatch->data, args);\n\
    }";
