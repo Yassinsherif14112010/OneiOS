@@ -132,6 +132,20 @@ assert old_fp in z, "zink_init_format_props props3 snippet not found"
 z = z.replace(old_fp, new_fp, 1)
 zs.write_text(z)
 
+# Guard unchecked nir_tex_instr_src_index(..., nir_tex_src_texture_deref) == -1 in zink_compiler.c
+zc = src / "src/gallium/drivers/zink/zink_compiler.c"
+zct = zc.read_text()
+old_td = "   var = nir_deref_instr_get_variable(nir_def_as_deref(tex->src[nir_tex_instr_src_index(tex, nir_tex_src_texture_deref)].src.ssa));"
+new_td = (
+    "   int deref_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);\n"
+    "   if (deref_idx < 0)\n"
+    "      return false;\n"
+    "   var = nir_deref_instr_get_variable(nir_def_as_deref(tex->src[deref_idx].src.ssa));"
+)
+assert zct.count(old_td) >= 1, "zink_compiler.c texture_deref snippet not found"
+zct = zct.replace(old_td, new_td)
+zc.write_text(zct)
+
 # Guard MoltenVK/mvk_vulkan.h in zink_instance.py (and any other zink templates/sources)
 patched_mvk = 0
 for p in sorted((src / "src/gallium/drivers/zink").glob("*")):

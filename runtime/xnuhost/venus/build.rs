@@ -160,29 +160,13 @@ fn main() {
    };\n\
    bool added_ext = !vkr_find_struct(ci->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);\n\
    struct vn_command_vkCreateImage saved_args = *args;\n\
-   VkImageTiling orig_tiling = ci->tiling;\n\
    if (added_ext)\n\
       ci->pNext = &local_ext;\n\
    if (!vkr_image_create_and_add(dispatch->data, args) && added_ext) {\n\
-      bool ok_lin = false;\n\
-      if (orig_tiling == VK_IMAGE_TILING_OPTIMAL) {\n\
-         *args = saved_args;\n\
-         ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
-         ci->tiling = VK_IMAGE_TILING_LINEAR;\n\
-         ci->pNext = &local_ext;\n\
-         if (vkr_image_create_and_add(dispatch->data, args)) {\n\
-            ok_lin = true;\n\
-         } else {\n\
-            vkr_log(\"vkCreateImage linear+ext failed ret=%d fmt=%d usage=0x%x, retrying optimal without ext\", args->ret, ci->format, ci->usage);\n\
-         }\n\
-      }\n\
-      if (!ok_lin) {\n\
-         *args = saved_args;\n\
-         ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
-         ci->tiling = orig_tiling;\n\
-         ci->pNext = local_ext.pNext;\n\
-         vkr_image_create_and_add(dispatch->data, args);\n\
-      }\n\
+      *args = saved_args;\n\
+      ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
+      ci->pNext = local_ext.pNext;\n\
+      vkr_image_create_and_add(dispatch->data, args);\n\
    }";
             let patched = txt.replacen(needle, repl, 1);
             assert!(patched != txt, "venus-sys: vkr_image patch needle not found");
@@ -197,7 +181,6 @@ fn main() {
       VkMemoryFdPropertiesKHR fd_props = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };\n\
       if (dev->proc_table.GetMemoryFdPropertiesKHR(dev->base.handle.device, local_import_info.handleType, local_import_info.fd, &fd_props) == VK_SUCCESS &&\n\
           fd_props.memoryTypeBits && !(fd_props.memoryTypeBits & (1u << alloc_info->memoryTypeIndex))) {\n\
-         vkr_log(\"alloc remap ctx=%u memType %u -> %u (fdBits=0x%x)\", ctx->ctx_id, alloc_info->memoryTypeIndex, __builtin_ctz(fd_props.memoryTypeBits), fd_props.memoryTypeBits);\n\
          alloc_info->memoryTypeIndex = (uint32_t)__builtin_ctz(fd_props.memoryTypeBits);\n\
       }\n\
    }\n\
@@ -208,8 +191,6 @@ fn main() {
       off_t fsz = (local_import_info.fd >= 0) ? lseek(local_import_info.fd, 0, SEEK_END) : -1;\n\
       VkMemoryDedicatedAllocateInfo *ded = vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);\n\
       vkr_log(\"alloc FAIL ctx=%u memType=%u size=%llu fsz=%lld fdr=%d fdBits=0x%x dedImg=%p dedBuf=%p ret=%d\", ctx->ctx_id, alloc_info->memoryTypeIndex, (unsigned long long)alloc_info->allocationSize, (long long)fsz, fdr, fp.memoryTypeBits, ded ? (void*)ded->image : NULL, ded ? (void*)ded->buffer : NULL, args->ret);\n\
-   } else if (ctx->ctx_id == 16) {\n\
-      vkr_log(\"alloc ctx=%u memType=%u props=0x%x size=%llu import=%d -> ret=%d ok=%d\", ctx->ctx_id, alloc_info->memoryTypeIndex, property_flags, (unsigned long long)alloc_info->allocationSize, res_info != NULL, args->ret, mem != NULL);\n\
    }";
             let patched = txt.replacen(needle, repl, 1);
             assert!(patched != txt, "venus-sys: vkr_device_memory patch needle not found");

@@ -12,8 +12,8 @@ use crate::gpu3d::{
     self, Chunk, Entry, Errno, Gpu3d, LogFn, Retire, BLOB_GUEST, BLOB_HOST3D, BLOB_HOST3D_GUEST, CAPSET_VENUS,
     MAP_CACHE_CACHED,
 };
-use std::collections::{HashMap, HashSet};
-use std::os::fd::{AsRawFd, RawFd};
+use std::collections::HashSet;
+use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Venus wire protocol version advertised in `virgl_renderer_capset_venus`.
@@ -25,30 +25,8 @@ pub const VENUS_CAPSET_SIZE: usize = 64;
 static VENUS_RETIRE: OnceLock<Mutex<Option<Retire>>> = OnceLock::new();
 /// Global logger bridge for C `virgl_log_callback_type`.
 static VENUS_LOG: OnceLock<LogFn> = OnceLock::new();
-/// Guest udmabuf fds per context for `DMA_BUF_IOCTL_SYNC` cache coherency on non-coherent ARM64 Mali.
-static VENUS_DMABUF_FDS: OnceLock<Mutex<HashMap<u32, Vec<(u32, RawFd)>>>> = OnceLock::new();
-
-const DMA_BUF_IOCTL_SYNC: libc::Ioctl = 0x4008_6200;
-const DMA_BUF_SYNC_READ: u64 = 1;
-const DMA_BUF_SYNC_RW: u64 = 3;
-const DMA_BUF_SYNC_END: u64 = 4;
-
-fn sync_ctx_dmabufs(ctx_id: u32, flags: u64) {
-    let Some(map) = VENUS_DMABUF_FDS.get() else { return };
-    let fds: Vec<RawFd> = {
-        let g = map.lock().unwrap_or_else(|e| e.into_inner());
-        g.get(&ctx_id).map(|v| v.iter().map(|&(_, fd)| fd).collect()).unwrap_or_default()
-    };
-    for fd in fds {
-        let mut arg = flags;
-        // SAFETY: `fd` is a live udmabuf dma-buf fd and `arg` is `struct dma_buf_sync { u64 flags }`.
-        unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC, &mut arg as *mut u64) };
-    }
-}
 
 unsafe extern "C" fn vkr_retire_trampoline(ctx_id: u32, ring_idx: u32, fence_id: u64) {
-    sync_ctx_dmabufs(ctx_id, DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
-    sync_ctx_dmabufs(ctx_id, DMA_BUF_SYNC_READ);
     if let Some(lock) = VENUS_RETIRE.get() {
         let cb = lock.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(Arc::clone);
         if let Some(f) = cb {
@@ -282,9 +260,6 @@ impl Gpu3d for VenusRenderer {
     }
 
     fn ctx_destroy(&self, ctx: u32) {
-        if let Some(map) = VENUS_DMABUF_FDS.get() {
-            map.lock().unwrap_or_else(|e| e.into_inner()).remove(&ctx);
-        }
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.contexts.remove(&ctx).is_some() && self.vkr_active {
             venus_sys::destroy_context(ctx);
@@ -302,8 +277,6 @@ impl Gpu3d for VenusRenderer {
         if !exists {
             return Err(Errno(libc::ENOENT));
         }
-        sync_ctx_dmabufs(ctx, DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
-        sync_ctx_dmabufs(ctx, DMA_BUF_SYNC_RW);
         if self.vkr_active && !venus_sys::submit_cmd(ctx, commands) {
             (self._log)(0, &format!("gpu: venus: submit_cmd failed (ctx={ctx}, len={})", commands.len()));
             return Err(Errno(libc::EIO));
@@ -385,8 +358,6 @@ impl Gpu3d for VenusRenderer {
                         if !ok {
                             return Err(Errno(libc::EIO));
                         }
-                        let map = VENUS_DMABUF_FDS.get_or_init(|| Mutex::new(HashMap::new()));
-                        map.lock().unwrap_or_else(|e| e.into_inner()).entry(ctx).or_default().push((res, first.fd.as_raw_fd()));
                     }
                 }
                 BlobKind::Guest { _chunks: chunks }
@@ -427,11 +398,6 @@ impl Gpu3d for VenusRenderer {
     fn unref(&self, res: u32) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(blob) = st.blobs.remove(&res) {
-            if let Some(map) = VENUS_DMABUF_FDS.get() {
-                if let Some(v) = map.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&blob.ctx) {
-                    v.retain(|&(r, _)| r != res);
-                }
-            }
             if self.vkr_active {
                 venus_sys::destroy_resource(blob.ctx, res);
             }
