@@ -149,14 +149,45 @@ fn main() {
         let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
         let obj = out.join(format!("{stem}.o"));
         let mut src_to_compile = src.clone();
+        if stem == "vkr_image" {
+            let txt = fs::read_to_string(&src).unwrap();
+            let needle = "   vkr_image_create_and_add(dispatch->data, args);";
+            let repl = "   VkImageCreateInfo *ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
+   VkExternalMemoryImageCreateInfo local_ext = {\n\
+      .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,\n\
+      .pNext = ci->pNext,\n\
+      .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,\n\
+   };\n\
+   bool added_ext = !vkr_find_struct(ci->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);\n\
+   if (added_ext)\n\
+      ci->pNext = &local_ext;\n\
+   if (!vkr_image_create_and_add(dispatch->data, args) && added_ext) {\n\
+      ci->pNext = local_ext.pNext;\n\
+      vkr_image_create_and_add(dispatch->data, args);\n\
+   }";
+            let patched = txt.replacen(needle, repl, 1);
+            assert!(patched != txt, "venus-sys: vkr_image patch needle not found");
+            let diag_src = out.join("vkr_image_patched.c");
+            fs::write(&diag_src, patched).unwrap();
+            src_to_compile = diag_src;
+        }
         if stem == "vkr_device_memory" {
             let txt = fs::read_to_string(&src).unwrap();
             let needle = "   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);";
-            let repl = "   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);\n\
+            let repl = "   if (res_info && local_import_info.fd >= 0) {\n\
+      VkMemoryFdPropertiesKHR fd_props = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };\n\
+      if (dev->proc_table.GetMemoryFdPropertiesKHR(dev->base.handle.device, local_import_info.handleType, local_import_info.fd, &fd_props) == VK_SUCCESS &&\n\
+          fd_props.memoryTypeBits && !(fd_props.memoryTypeBits & (1u << alloc_info->memoryTypeIndex))) {\n\
+         vkr_log(\"alloc remap ctx=%u memType %u -> %u (fdBits=0x%x)\", ctx->ctx_id, alloc_info->memoryTypeIndex, __builtin_ctz(fd_props.memoryTypeBits), fd_props.memoryTypeBits);\n\
+         alloc_info->memoryTypeIndex = (uint32_t)__builtin_ctz(fd_props.memoryTypeBits);\n\
+      }\n\
+   }\n\
+   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);\n\
    if (!mem || ctx->ctx_id == 16) {\n\
-      vkr_log(\"alloc ctx=%u memType=%u props=0x%x size=%llu import=%d -> ret=%d ok=%d\", ctx->ctx_id, mem_type_index, property_flags, (unsigned long long)alloc_info->allocationSize, res_info != NULL, args->ret, mem != NULL);\n\
+      vkr_log(\"alloc ctx=%u memType=%u props=0x%x size=%llu import=%d -> ret=%d ok=%d\", ctx->ctx_id, alloc_info->memoryTypeIndex, property_flags, (unsigned long long)alloc_info->allocationSize, res_info != NULL, args->ret, mem != NULL);\n\
    }";
             let patched = txt.replacen(needle, repl, 1);
+            assert!(patched != txt, "venus-sys: vkr_device_memory patch needle not found");
             let diag_src = out.join("vkr_device_memory_diag.c");
             fs::write(&diag_src, patched).unwrap();
             src_to_compile = diag_src;
