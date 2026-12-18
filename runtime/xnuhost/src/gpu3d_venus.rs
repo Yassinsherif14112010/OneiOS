@@ -28,7 +28,7 @@ static VENUS_LOG: OnceLock<LogFn> = OnceLock::new();
 /// Guest udmabuf fds per context for `DMA_BUF_IOCTL_SYNC` cache coherency on non-coherent ARM64 Mali.
 static VENUS_DMABUF_FDS: OnceLock<Mutex<HashMap<u32, Vec<(u32, RawFd)>>>> = OnceLock::new();
 
-const DMA_BUF_IOCTL_SYNC: libc::c_int = 0x4008_6200;
+const DMA_BUF_IOCTL_SYNC: libc::Ioctl = 0x4008_6200;
 const DMA_BUF_SYNC_READ: u64 = 1;
 const DMA_BUF_SYNC_RW: u64 = 3;
 const DMA_BUF_SYNC_END: u64 = 4;
