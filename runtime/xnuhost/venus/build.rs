@@ -160,14 +160,29 @@ fn main() {
    };\n\
    bool added_ext = !vkr_find_struct(ci->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);\n\
    struct vn_command_vkCreateImage saved_args = *args;\n\
+   VkImageTiling orig_tiling = ci->tiling;\n\
    if (added_ext)\n\
       ci->pNext = &local_ext;\n\
    if (!vkr_image_create_and_add(dispatch->data, args) && added_ext) {\n\
-      vkr_log(\"vkCreateImage ext failed ret=%d fmt=%d usage=0x%x tiling=%d, retrying without ext\", args->ret, ci->format, ci->usage, ci->tiling);\n\
-      *args = saved_args;\n\
-      ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
-      ci->pNext = local_ext.pNext;\n\
-      vkr_image_create_and_add(dispatch->data, args);\n\
+      bool ok_lin = false;\n\
+      if (orig_tiling == VK_IMAGE_TILING_OPTIMAL) {\n\
+         *args = saved_args;\n\
+         ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
+         ci->tiling = VK_IMAGE_TILING_LINEAR;\n\
+         ci->pNext = &local_ext;\n\
+         if (vkr_image_create_and_add(dispatch->data, args)) {\n\
+            ok_lin = true;\n\
+         } else {\n\
+            vkr_log(\"vkCreateImage linear+ext failed ret=%d fmt=%d usage=0x%x, retrying optimal without ext\", args->ret, ci->format, ci->usage);\n\
+         }\n\
+      }\n\
+      if (!ok_lin) {\n\
+         *args = saved_args;\n\
+         ci = (VkImageCreateInfo *)args->pCreateInfo;\n\
+         ci->tiling = orig_tiling;\n\
+         ci->pNext = local_ext.pNext;\n\
+         vkr_image_create_and_add(dispatch->data, args);\n\
+      }\n\
    }";
             let patched = txt.replacen(needle, repl, 1);
             assert!(patched != txt, "venus-sys: vkr_image patch needle not found");
