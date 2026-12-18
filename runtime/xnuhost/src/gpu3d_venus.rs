@@ -204,12 +204,12 @@ pub fn open(
             unsafe { libc::setenv(c"VKR_DEBUG".as_ptr(), c"udmabuf".as_ptr(), 0) };
         }
         let _ = VENUS_LOG.set(log);
-        let cbs = venus_sys::VkrRendererCallbacks {
+        static VKR_CBS: venus_sys::VkrRendererCallbacks = venus_sys::VkrRendererCallbacks {
             debug_logger: Some(vkr_log_trampoline),
             retire_fence: Some(vkr_retire_trampoline),
         };
         let flags = venus_sys::VKR_RENDERER_THREAD_SYNC | venus_sys::VKR_RENDERER_ASYNC_FENCE_CB;
-        if venus_sys::renderer_init(flags, &cbs) {
+        if venus_sys::renderer_init(flags, &VKR_CBS) {
             vkr_active = true;
             log(1, &format!("gpu: venus: initialized virglrenderer Venus over {lib} (CAPSET_VENUS active)"));
         } else {
