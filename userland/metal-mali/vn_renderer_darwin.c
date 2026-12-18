@@ -300,13 +300,31 @@ darwin_venus_bo_map(struct vn_renderer *renderer,
 }
 
 static void
+darwin_arm64_cache_op(void *base, size_t mmap_size, VkDeviceSize offset, VkDeviceSize size, bool inv)
+{
+   if (!base || offset >= mmap_size)
+      return;
+   size_t avail = mmap_size - (size_t)offset;
+   size_t len = (size == VK_WHOLE_SIZE || size > avail) ? avail : (size_t)size;
+   uintptr_t start = ((uintptr_t)base + (uintptr_t)offset) & ~(uintptr_t)63;
+   uintptr_t end = (uintptr_t)base + (uintptr_t)offset + len;
+   __asm__ volatile("dsb ish" ::: "memory");
+   for (uintptr_t p = start; p < end; p += 64) {
+      if (inv)
+         __asm__ volatile("dc civac, %0" :: "r"(p) : "memory");
+      else
+         __asm__ volatile("dc cvac, %0" :: "r"(p) : "memory");
+   }
+   __asm__ volatile("dsb ish" ::: "memory");
+}
+
+static void
 darwin_venus_bo_flush(struct vn_renderer *renderer,
                       struct vn_renderer_bo *bo,
                       VkDeviceSize offset,
                       VkDeviceSize size)
 {
-   /* Guest-allocated coherent memory on arm64; explicit barrier suffices. */
-   __sync_synchronize();
+   darwin_arm64_cache_op(bo->mmap_ptr, bo->mmap_size, offset, size, false);
 }
 
 static void
@@ -315,7 +333,7 @@ darwin_venus_bo_invalidate(struct vn_renderer *renderer,
                            VkDeviceSize offset,
                            VkDeviceSize size)
 {
-   __sync_synchronize();
+   darwin_arm64_cache_op(bo->mmap_ptr, bo->mmap_size, offset, size, true);
 }
 
 static VkResult
