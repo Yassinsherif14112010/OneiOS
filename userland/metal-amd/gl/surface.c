@@ -310,6 +310,10 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
 		.target = PIPE_TEXTURE_2D, .format = pf, .width0 = w, .height0 = h, .depth0 = 1, .array_size = 1,
 		.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET,
 	};
+	/* A8, L8 and L8A8 cannot be rendered to on Vulkan (zink): sample them only */
+	if (!screen->is_format_supported(screen, pf, PIPE_TEXTURE_2D, 0, 0, templ.bind)) {
+		templ.bind = PIPE_BIND_SAMPLER_VIEW;
+	}
 	struct ngl_surf *e = calloc(1, sizeof(*e));
 	if (e == NULL || (e->res = screen->resource_create(screen, &templ)) == NULL) {
 		free(e);
@@ -558,8 +562,9 @@ ngl_bind_surface(IOSurfaceRef s, GLenum target, GLenum format, GLenum type, uint
 		pthread_mutex_unlock(&surf_lock);
 	}
 	if (res == NULL) {
-		if (logged++ < 32) ngl_logc('E', "SURF", "%s: IOSurface %u (%zux%zu pitch %zu, %s): %s failed", why,
-		    IOSurfaceGetID(s), w, h, pitch, util_format_short_name(pf), in_place ? "import" : "copy");
+		/* short, so the format name survives the 100-character log line */
+		if (logged++ < 32) ngl_logc('E', "SURF", "%u %s %zux%zu %s failed",
+		    IOSurfaceGetID(s), util_format_short_name(pf), w, h, in_place ? "import" : "copy");
 		return false;
 	}
 	struct ngl_image img = {.res = res, .format = pf, .internalformat = ifmt};
