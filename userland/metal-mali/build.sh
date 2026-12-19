@@ -144,6 +144,38 @@ new_td = (
 )
 assert zct.count(old_td) >= 1, "zink_compiler.c texture_deref snippet not found"
 zct = zct.replace(old_td, new_td)
+
+# Guard NULL var in get_bo_var() before nir_variable_clone(var, shader) in zink_compiler.c
+old_bo = """      var = nir_variable_clone(var, shader);"""
+new_bo = """      if (!var) {
+         for (unsigned b = 0; b < 5 && !var; b++)
+            var = ssbo ? bo->ssbo[b] : (idx ? bo->ubo[b] : bo->uniforms[b]);
+      }
+      if (!var)
+         return NULL;
+      var = nir_variable_clone(var, shader);"""
+assert old_bo in zct, "zink_compiler.c get_bo_var snippet not found"
+zct = zct.replace(old_bo, new_bo, 1)
+
+old_atomic = """   nir_variable *var = get_bo_var(b->shader, bo, true, src,
+                                  intr->def.bit_size);
+   nir_deref_instr *deref_var = nir_build_deref_var(b, var);"""
+new_atomic = """   nir_variable *var = get_bo_var(b->shader, bo, true, src,
+                                  intr->def.bit_size);
+   if (!var)
+      return;
+   nir_deref_instr *deref_var = nir_build_deref_var(b, var);"""
+assert old_atomic in zct, "zink_compiler.c rewrite_atomic_ssbo_instr snippet not found"
+zct = zct.replace(old_atomic, new_atomic, 1)
+
+old_rm_bo = """   assert(var);
+   assert(offset);"""
+new_rm_bo = """   if (!var)
+      return false;
+   assert(offset);"""
+assert old_rm_bo in zct, "zink_compiler.c remove_bo_access_instr assert(var) not found"
+zct = zct.replace(old_rm_bo, new_rm_bo, 1)
+
 zc.write_text(zct)
 
 # Guard MoltenVK/mvk_vulkan.h in zink_instance.py (and any other zink templates/sources)
