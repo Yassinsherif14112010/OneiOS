@@ -341,10 +341,7 @@ impl Gpu3d for VenusRenderer {
                         // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
                         let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
                         if dup_fd < 0 {
-                            loge!(
-                                "xnuhost: gpu: venus: create_blob chunk_dup errno={}",
-                                std::io::Error::last().raw_os_error()
-                            );
+                            loge!("xnuhost: gpu: venus: create_blob chunk_dup errno={}", xh_core::sys::errno());
                             return Err(Errno(libc::EIO));
                         }
                         let ok = if blob_id == 0 {
@@ -363,7 +360,7 @@ impl Gpu3d for VenusRenderer {
                         if !ok {
                             loge!(
                                 "xnuhost: gpu: venus: create_blob import errno={} ctx={ctx} res={res} size={}",
-                                std::io::Error::last().raw_os_error(),
+                                xh_core::sys::errno(),
                                 first.size
                             );
                             return Err(Errno(libc::EIO));
