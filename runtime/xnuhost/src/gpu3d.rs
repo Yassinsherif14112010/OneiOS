@@ -399,6 +399,19 @@ pub fn udmabuf(ram_fd: RawFd, ram_phys: u64, ram_size: u64, entries: &[Entry]) -
     Ok(chunks.pop().unwrap().fd)
 }
 
+/// One udmabuf over ALL of `entries`, ignoring the adaptive chunk cap ([`udmabufs`] shrinks it for the
+/// rest of the process after one ENOMEM, which is fine for a host that binds chunks in a row but not for
+/// Venus: it imports ONE dma-buf per blob, so a blob split by the shrunk cap could only import its first
+/// chunk and vkr's allocation of the whole blob then failed). E2BIG when the entries need more runs than
+/// one list holds; the kernel's own errno (ENOMEM under fragmentation) otherwise.
+pub fn udmabuf_one(ram_fd: RawFd, ram_phys: u64, ram_size: u64, entries: &[Entry]) -> Result<Chunk, Errno> {
+    let mut chunks = udmabufs_at(ram_fd, ram_phys, ram_size, entries, u64::MAX, MAX_RUNS)?;
+    if chunks.len() != 1 {
+        return Err(Errno(libc::E2BIG));
+    }
+    Ok(chunks.pop().unwrap())
+}
+
 /// Guard space at the start of `drm-host-pool` (never allocated to host blobs).
 pub const POOL_GUARD: u64 = 2 << 20;
 
@@ -458,6 +471,41 @@ mod tests {
         let first = udmabuf_dev().expect("open /dev/udmabuf");
         let second = udmabuf_dev().expect("reuse /dev/udmabuf");
         assert_eq!(first, second, "persistent /dev/udmabuf fd must be reused");
+    }
+
+    static FAKE_CALLS: AtomicU32 = AtomicU32::new(0);
+    static FAKE_REFUSE: AtomicU32 = AtomicU32::new(0);
+
+    fn fake_create(_dev: RawFd, _list: &mut UdmabufList) -> libc::c_int {
+        FAKE_CALLS.fetch_add(1, Ordering::SeqCst);
+        if FAKE_REFUSE.load(Ordering::SeqCst) != 0 {
+            // SAFETY: this thread's errno slot.
+            unsafe { *libc::__errno_location() = libc::ENOMEM };
+            return -1;
+        }
+        // SAFETY: a fresh descriptor the caller owns.
+        unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) }
+    }
+
+    #[test]
+    fn udmabuf_one_is_one_list_over_all_entries_and_propagates_refusal() {
+        if udmabuf_dev().is_err() {
+            return; // no /dev/udmabuf on this host (the fake still needs the device open to succeed)
+        }
+        let (phys, ram) = (0x4000_0000u64, 64u64 << 20);
+        let entries = [Entry::new(phys, 8 << 20), Entry::new(phys + (8 << 20), 8 << 20)];
+        set_udmabuf_create(Some(fake_create));
+        FAKE_CALLS.store(0, Ordering::SeqCst);
+        FAKE_REFUSE.store(0, Ordering::SeqCst);
+        let ok = udmabuf_one(-1, phys, ram, &entries);
+        let calls_ok = FAKE_CALLS.load(Ordering::SeqCst);
+        FAKE_REFUSE.store(1, Ordering::SeqCst);
+        let refused = udmabuf_one(-1, phys, ram, &entries);
+        set_udmabuf_create(None);
+        let chunk = ok.expect("one list over both entries");
+        assert_eq!(chunk.size, 16 << 20);
+        assert_eq!(calls_ok, 1, "one CREATE_LIST for the whole blob, whatever the chunk cap");
+        assert_eq!(refused.unwrap_err().0, libc::ENOMEM, "a refused list fails the blob, no prefix import");
     }
 
     #[test]

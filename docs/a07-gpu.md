@@ -73,3 +73,38 @@ iOS daemons, so the failing call was invisible in the unified log. Fixes:
 
 To read them: `/data/local/tmp/oneios/session/xnuhost.log` (host) and the iOS
 unified log for subsystem `com.oneios.radeongl` category `gl` (guest).
+
+## 6. Multi-chunk Venus blob import fix (2026-12-19, phone session)
+
+First phone boot with section 5 built (host `3760b21`, guest `78fceb7`):
+`GATE preflight PASS`, `GLI first frame drawn`, `guest ready`; no SURF/zink/vn
+failure lines in either log. backboardd nevertheless died with
+`EXC_CRASH` (type `0xa`, code `0x6000000`) about 340 s after its first frame,
+right after a touch swipe, and respawned (SpringBoard was terminated with it).
+The host log at that instant shows the chain:
+
+```
+xnuhost: gpu: udmabuf: the kernel refused a 64 MiB udmabuf (ENOMEM ...); udmabufs of at most 32 MiB from now on
+... 32 -> 16 -> 8 MiB ...
+xnuhost: gpu: venus: multi-chunk blob ctx=16 res=206 chunks=3 first=8388608 total=24211456
+xnuhost: gpu: venus: vkr: alloc FAIL ctx=16 memType=1 size=24211264 fsz=8388608 ... ret=-1000072003
+xnuhost: gpu: venus: vkr: failed to look up object 1986 of type 8
+xnuhost: gpu: venus: vkr: vkBindImageMemory2 resulted in CS error
+xnuhost: gpu: venus: vkr: ring_submit_cmd: vn_dispatch_command failed
+... backboardd EXC_CRASH ...
+```
+
+Root cause: `udmabufs()` had adaptively shrunk its chunk cap to 8 MiB after
+transient ENOMEM refusals (persistent for the process), so a 24 MiB guest blob
+became 3 chunks; `gpu3d_venus::create_blob` imported only the first chunk
+(8 MiB) as the blob's dma-buf, and vkr's allocation of the full 24 MiB from
+that fd failed, the guest's bind died with a CS error, and Mesa aborted the
+process (no guest-side diagnostic fires: the abort is inside the vn dispatch).
+
+Fix (`runtime/xnuhost/src/gpu3d.rs`, `gpu3d_venus.rs`): the Venus path imports
+ONE dma-buf per blob via the new `gpu3d::udmabuf_one` (one `UDMABUF_CREATE_LIST`
+over all entries, ignoring the adaptive chunk cap); if the kernel refuses it,
+`create_blob` fails cleanly with that errno (logged via `loge!`) instead of
+importing a prefix. The KGSL path keeps multi-chunk blobs (chunks bound in a
+row). Test: `gpu3d::udmabuf_one_is_one_list_over_all_entries_and_propagates_refusal`
+(fake CREATE_LIST hook: one call for the whole blob; ENOMEM propagates).
