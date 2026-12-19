@@ -178,6 +178,129 @@ zct = zct.replace(old_rm_bo, new_rm_bo, 1)
 
 zc.write_text(zct)
 
+# OneiOS Mali diagnostics: zink_resource.c failures log via mesa_loge to
+# stderr, which iOS daemons lose. Mirror them to os_log on failure only.
+zr = src / "src/gallium/drivers/zink/zink_resource.c"
+zrt = zr.read_text()
+old_zinc = '#include "frontend/winsys_handle.h"'
+new_zinc = old_zinc + """
+#ifdef __APPLE__
+/* OneiOS Mali: mesa_loge goes to stderr, lost inside iOS daemons. Mirror
+ * resource-create failures to os_log so the unified log keeps them. */
+#include <os/log.h>
+#include <pthread.h>
+#include <stdarg.h>
+static os_log_t zink_oneios_oslog;
+static pthread_once_t zink_oneios_oslog_once = PTHREAD_ONCE_INIT;
+static void
+zink_oneios_oslog_init(void)
+{
+   zink_oneios_oslog = os_log_create("com.oneios.radeongl", "gl");
+}
+static void
+zink_oneios_log(const char *fmt, ...)
+{
+   char line[512];
+   va_list ap;
+   pthread_once(&zink_oneios_oslog_once, zink_oneios_oslog_init);
+   va_start(ap, fmt);
+   vsnprintf(line, sizeof(line), fmt, ap);
+   va_end(ap);
+   os_log_with_type(zink_oneios_oslog, OS_LOG_TYPE_ERROR, "%{public}s", line);
+}
+#else
+#define zink_oneios_log(...)
+#endif
+"""
+assert zrt.count(old_zinc) == 1, "zink_resource.c winsys_handle snippet not found"
+zrt = zrt.replace(old_zinc, new_zinc, 1)
+
+old_alloc = """   return obj->bo ? roc_success : roc_fail_and_cleanup_object;"""
+new_alloc = """   if (!obj->bo)
+      zink_oneios_log("zink allocate_bo failed size=%llu heap=%d fmt=%d %ux%u bind=0x%x",
+                      (unsigned long long)reqs->size, (int)heap, (int)templ->format,
+                      templ->width0, templ->height0, templ->bind);
+   return obj->bo ? roc_success : roc_fail_and_cleanup_object;"""
+assert zrt.count(old_alloc) == 1, "zink_resource.c allocate_bo snippet not found"
+zrt = zrt.replace(old_alloc, new_alloc, 1)
+
+old_bind2 = """      if (VKSCR(BindImageMemory2)(screen->dev, num_planes, infos) != VK_SUCCESS) {
+         mesa_loge("ZINK: vkBindImageMemory2 failed");
+         return roc_fail_and_cleanup_all;
+      }"""
+new_bind2 = """      VkResult bind2_result = VKSCR(BindImageMemory2)(screen->dev, num_planes, infos);
+      if (bind2_result != VK_SUCCESS) {
+         mesa_loge("ZINK: vkBindImageMemory2 failed");
+         zink_oneios_log("zink vkBindImageMemory2 %s planes=%u fmt=%d %ux%u",
+                         vk_Result_to_str(bind2_result), num_planes, (int)templ->format,
+                         templ->width0, templ->height0);
+         return roc_fail_and_cleanup_all;
+      }"""
+assert zrt.count(old_bind2) == 1, "zink_resource.c vkBindImageMemory2 snippet not found"
+zrt = zrt.replace(old_bind2, new_bind2, 1)
+
+old_bind = """         if (VKSCR(BindImageMemory)(screen->dev, obj->image,
+                                    zink_bo_get_mem(obj->bo), obj->offset) != VK_SUCCESS) {
+            mesa_loge("ZINK: vkBindImageMemory failed");
+            return roc_fail_and_cleanup_all;
+         }"""
+new_bind = """         VkResult bind_result = VKSCR(BindImageMemory)(screen->dev, obj->image,
+                                    zink_bo_get_mem(obj->bo), obj->offset);
+         if (bind_result != VK_SUCCESS) {
+            mesa_loge("ZINK: vkBindImageMemory failed");
+            zink_oneios_log("zink vkBindImageMemory %s offset=%llu fmt=%d %ux%u",
+                            vk_Result_to_str(bind_result), (unsigned long long)obj->offset,
+                            (int)templ->format, templ->width0, templ->height0);
+            return roc_fail_and_cleanup_all;
+         }"""
+assert zrt.count(old_bind) == 1, "zink_resource.c vkBindImageMemory snippet not found"
+zrt = zrt.replace(old_bind, new_bind, 1)
+
+old_ci = """   VkResult result = VKSCR(CreateImage)(screen->dev, &ici, NULL, &obj->image);
+   if (result != VK_SUCCESS) {
+      mesa_loge("ZINK: vkCreateImage failed (%s)", vk_Result_to_str(result));
+      return roc_fail_and_free_object;
+   }"""
+new_ci = """   VkResult result = VKSCR(CreateImage)(screen->dev, &ici, NULL, &obj->image);
+   if (result != VK_SUCCESS) {
+      mesa_loge("ZINK: vkCreateImage failed (%s)", vk_Result_to_str(result));
+      zink_oneios_log("zink vkCreateImage %s fmt=%d %ux%ux%u tiling=%d usage=0x%x",
+                      vk_Result_to_str(result), (int)ici.format, ici.extent.width,
+                      ici.extent.height, ici.extent.depth, (int)ici.tiling, ici.usage);
+      return roc_fail_and_free_object;
+   }"""
+assert zrt.count(old_ci) == 1, "zink_resource.c vkCreateImage snippet not found"
+zrt = zrt.replace(old_ci, new_ci, 1)
+
+old_exp = """   if (!get_export_flags(screen, templ, &alloc_info)) {
+      /* can't export anything, fail early */
+      return NULL;
+   }"""
+new_exp = """   if (!get_export_flags(screen, templ, &alloc_info)) {
+      /* can't export anything, fail early */
+      zink_oneios_log("zink get_export_flags failed target=%d fmt=%d %ux%u bind=0x%x",
+                      (int)templ->target, (int)templ->format, templ->width0,
+                      templ->height0, templ->bind);
+      return NULL;
+   }"""
+assert zrt.count(old_exp) == 1, "zink_resource.c get_export_flags snippet not found"
+zrt = zrt.replace(old_exp, new_exp, 1)
+
+old_roc = """   case roc_fail_and_free_object:
+      FREE(obj);
+      return NULL;"""
+new_roc = """   case roc_fail_and_free_object:
+      zink_oneios_log("zink resource_object_create failed result=%d target=%d fmt=%d %ux%u usage=%d bind=0x%x",
+                      (int)create_result, (int)templ->target, (int)templ->format,
+                      templ->width0, templ->height0, (int)templ->usage, templ->bind);
+      FREE(obj);
+      return NULL;"""
+assert zrt.count(old_roc) == 1, "zink_resource.c resource_object_create snippet not found"
+zrt = zrt.replace(old_roc, new_roc, 1)
+
+zr.write_text(zrt)
+print("Patched zink_resource.c with OneiOS os_log failure diagnostics")
+
 # Guard MoltenVK/mvk_vulkan.h in zink_instance.py (and any other zink templates/sources)
 patched_mvk = 0
 for p in sorted((src / "src/gallium/drivers/zink").glob("*")):

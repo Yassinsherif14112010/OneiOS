@@ -46,3 +46,30 @@ iOS 16.5 process (backboardd / apps)
 cargo test --manifest-path runtime/Cargo.toml -p xnuhost gpu3d_venus
 cargo build --release --manifest-path runtime/Cargo.toml -p oneios-package-tools --bin test_a07_gpu
 ```
+
+## 5. Venus diagnostics and surface eviction fix (2026-12-19)
+
+On the A07 phone (`gpu=venus`) Zink renders, but backboardd eventually fails
+`resource_create` after 128 surfaces and logs `RG E SURF ... copy failed`, then
+crashes. Mesa's own `vn_log`/`mesa_loge` output goes to stderr and is lost in
+iOS daemons, so the failing call was invisible in the unified log. Fixes:
+
+- `userland/metal-amd/gl/surface.c`: `surf_get` calls `surf_evict()` before
+  creating a surface when `nsurfs >= SURF_MAX` (the old check ran only after a
+  successful creation and was `> SURF_MAX`, so no room was ever freed at the
+  cap); a NULL `resource_create` is logged via `ngl_logc('E', "SURF", ...)`
+  (first 16 failures).
+- `userland/metal-mali/vn_renderer_darwin.c`: `darwin_venus_bo_create_from_device_memory`,
+  `darwin_venus_shmem_create` (create blob and map) and `darwin_venus_bo_map`
+  log ioctl failures with `kr`, output size and request fields to `os_log`
+  (`com.oneios.radeongl`, category `gl`).
+- `userland/metal-mali/build.sh`: the inline patch for Mesa `zink_resource.c`
+  adds `zink_oneios_log` and logs failures only: `allocate_bo`,
+  `vkCreateImage`, `vkBindImageMemory(2)`, `get_export_flags` and the
+  `resource_object_create` failure cases, with the failing `VkResult`.
+- `runtime/xnuhost/src/gpu3d_venus.rs`: `create_blob` logs `dup` failure and
+  `import_dmabuf`/`import_shm` failure with errno, `ctx`, `res` and `size` via
+  `xh_core` `loge!` instead of returning silent `EIO`.
+
+To read them: `/data/local/tmp/oneios/session/xnuhost.log` (host) and the iOS
+unified log for subsystem `com.oneios.radeongl` category `gl` (guest).

@@ -15,6 +15,7 @@ use crate::gpu3d::{
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, OnceLock};
+use xh_core::{loge, logi};
 
 /// Venus wire protocol version advertised in `virgl_renderer_capset_venus`.
 pub const VENUS_WIRE_FORMAT_VERSION: u32 = 1;
@@ -334,12 +335,16 @@ impl Gpu3d for VenusRenderer {
                 if self.vkr_active {
                     if chunks.len() > 1 {
                         let total: u64 = chunks.iter().map(|c| c.size).sum();
-                        eprintln!("xnuhost: gpu: venus: multi-chunk blob ctx={ctx} res={res} chunks={} first={} total={total}", chunks.len(), chunks[0].size);
+                        logi!("xnuhost: gpu: venus: multi-chunk blob ctx={ctx} res={res} chunks={} first={} total={total}", chunks.len(), chunks[0].size);
                     }
                     if let Some(first) = chunks.first() {
                         // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
                         let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
                         if dup_fd < 0 {
+                            loge!(
+                                "xnuhost: gpu: venus: create_blob chunk_dup errno={}",
+                                std::io::Error::last().raw_os_error()
+                            );
                             return Err(Errno(libc::EIO));
                         }
                         let ok = if blob_id == 0 {
@@ -356,6 +361,11 @@ impl Gpu3d for VenusRenderer {
                             res_ok
                         };
                         if !ok {
+                            loge!(
+                                "xnuhost: gpu: venus: create_blob import errno={} ctx={ctx} res={res} size={}",
+                                std::io::Error::last().raw_os_error(),
+                                first.size
+                            );
                             return Err(Errno(libc::EIO));
                         }
                     }

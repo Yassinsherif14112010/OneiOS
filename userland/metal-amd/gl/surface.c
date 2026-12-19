@@ -302,6 +302,11 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
 			return e;
 		}
 	}
+	/* Evict before creating: at nsurfs == SURF_MAX the eviction condition
+	 * (nsurfs > SURF_MAX) was false, so no room was ever freed. */
+	if (__atomic_load_n(&nsurfs, __ATOMIC_RELAXED) >= SURF_MAX) {
+		surf_evict();
+	}
 	struct pipe_screen *screen = ngl_screen();
 	if (screen == NULL) {
 		return NULL;
@@ -316,6 +321,11 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
 	}
 	struct ngl_surf *e = calloc(1, sizeof(*e));
 	if (e == NULL || (e->res = screen->resource_create(screen, &templ)) == NULL) {
+		static unsigned logged;
+		if (logged++ < 16) {
+			ngl_logc('E', "SURF", "create %ux%u (%s): resource_create returned NULL (nsurfs=%u)",
+			    w, h, util_format_short_name(pf), nsurfs);
+		}
 		free(e);
 		return NULL;
 	}

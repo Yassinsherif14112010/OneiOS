@@ -20,6 +20,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <mach/mach.h>
+#include <os/log.h>
+#include <stdarg.h>
 
 #include "util/macros.h"
 #include "util/u_math.h"
@@ -98,6 +100,30 @@ darwin_virtgpu_call(io_connect_t conn,
    return kr;
 }
 
+/* Durable diagnostics: Mesa vn_log goes to stderr, lost inside iOS daemons.
+ * Mirror failures to os_log (com.oneios.radeongl, category gl) so the
+ * unified log keeps them. */
+static os_log_t dv_oslog;
+static pthread_once_t dv_oslog_once = PTHREAD_ONCE_INIT;
+
+static void
+dv_oslog_init(void)
+{
+   dv_oslog = os_log_create("com.oneios.radeongl", "gl");
+}
+
+static void
+dv_log(const char *fmt, ...)
+{
+   char line[512];
+   va_list ap;
+   pthread_once(&dv_oslog_once, dv_oslog_init);
+   va_start(ap, fmt);
+   vsnprintf(line, sizeof(line), fmt, ap);
+   va_end(ap);
+   os_log_with_type(dv_oslog, OS_LOG_TYPE_ERROR, "%{public}s", line);
+}
+
 static void
 darwin_venus_shmem_destroy_now(struct vn_renderer *renderer,
                                struct vn_renderer_shmem *shmem)
@@ -146,8 +172,11 @@ darwin_venus_shmem_create(struct vn_renderer *renderer, size_t size)
    size_t out_sz = sizeof(reply);
    IOReturn kr = darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_CREATE_BLOB, &req, sizeof(req), NULL, 0, &reply, &out_sz);
-   if (kr != kIOReturnSuccess || out_sz < sizeof(reply))
+   if (kr != kIOReturnSuccess || out_sz < sizeof(reply)) {
+      dv_log("vn shmem create_blob kr=0x%x out=%zu/%zu size=%zu",
+             kr, out_sz, sizeof(reply), aligned);
       return NULL;
+   }
 
    struct droidvm_virtgpu_handle map_req = { .handle = reply.handle, .pad = 0 };
    struct droidvm_virtgpu_map_reply map_reply = { 0 };
@@ -155,6 +184,9 @@ darwin_venus_shmem_create(struct vn_renderer *renderer, size_t size)
    kr = darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_MAP, &map_req, sizeof(map_req), NULL, 0, &map_reply, &map_out_sz);
    if (kr != kIOReturnSuccess || map_out_sz < sizeof(map_reply) || !map_reply.address) {
+      dv_log("vn shmem map kr=0x%x out=%zu/%zu addr=0x%llx size=%zu",
+             kr, map_out_sz, sizeof(map_reply),
+             (unsigned long long)map_reply.address, aligned);
       size_t close_sz = 0;
       darwin_virtgpu_call(
          gpu->conn, DROIDVM_VIRTGPU_GEM_CLOSE, &map_req, sizeof(map_req), NULL, 0, NULL, &close_sz);
@@ -214,8 +246,12 @@ darwin_venus_bo_create_from_device_memory(
       batch ? batch->cs_size : 0,
       &reply,
       &out_sz);
-   if (kr != kIOReturnSuccess || out_sz < sizeof(reply))
+   if (kr != kIOReturnSuccess || out_sz < sizeof(reply)) {
+      dv_log("vn create_blob(devmem) kr=0x%x out=%zu/%zu size=%llu flags=0x%x mem_id=%llu",
+             kr, out_sz, sizeof(reply), (unsigned long long)size, blob_flags,
+             (unsigned long long)mem_id);
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+   }
 
    struct darwin_venus_bo *dbo = calloc(1, sizeof(*dbo));
    if (!dbo) {
@@ -292,8 +328,11 @@ darwin_venus_bo_map(struct vn_renderer *renderer,
    size_t out_sz = sizeof(reply);
    IOReturn kr = darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_MAP, &req, sizeof(req), NULL, 0, &reply, &out_sz);
-   if (kr != kIOReturnSuccess || out_sz < sizeof(reply))
+   if (kr != kIOReturnSuccess || out_sz < sizeof(reply)) {
+      dv_log("vn bo map kr=0x%x out=%zu/%zu handle=%u res=%u",
+             kr, out_sz, sizeof(reply), dbo->handle, dbo->base.res_id);
       return NULL;
+   }
 
    dbo->base.mmap_ptr = (void *)(uintptr_t)reply.address;
    return dbo->base.mmap_ptr;

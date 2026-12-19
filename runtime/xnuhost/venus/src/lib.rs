@@ -37,11 +37,7 @@ pub struct VirglResourceVulkanInfo {
 extern "C" {
     pub fn vkr_get_capset(capset: *mut c_void, flags: u32) -> usize;
     pub fn vkr_renderer_init(flags: u32, cbs: *const VkrRendererCallbacks) -> bool;
-    pub fn virgl_log_set_handler(
-        cb: VirglLogCallback,
-        user_data: *mut c_void,
-        free_user_data_cb: *const c_void,
-    );
+    pub fn virgl_log_set_handler(cb: VirglLogCallback, user_data: *mut c_void, free_user_data_cb: *const c_void);
     pub fn virgl_set_log_level(log_level: u32);
     pub fn vkr_renderer_fini();
     pub fn vkr_renderer_create_context(ctx_id: u32, ctx_flags: u32, nlen: u32, name: *const c_char) -> bool;
