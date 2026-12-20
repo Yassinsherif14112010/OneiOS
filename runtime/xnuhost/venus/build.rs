@@ -175,7 +175,27 @@ fn main() {
             src_to_compile = diag_src;
         }
         if stem == "vkr_device_memory" {
-            let txt = fs::read_to_string(&src).unwrap();
+            let mut txt = fs::read_to_string(&src).unwrap();
+            let trunc_needle = "      prev_of_res_info->pNext = (const struct VkBaseInStructure *)&local_import_info;\n   }";
+            let trunc_repl = "      prev_of_res_info->pNext = (const struct VkBaseInStructure *)&local_import_info;\n   }\n\
+   bool skip_force_ext = false;\n\
+   if (res_info && local_import_info.fd >= 0) {\n\
+      off_t fsz = lseek(local_import_info.fd, 0, SEEK_END);\n\
+      if (fsz >= 0 && (uint64_t)fsz < alloc_info->allocationSize) {\n\
+         prev_of_res_info->pNext = local_import_info.pNext;\n\
+         close(local_import_info.fd);\n\
+         local_import_info.fd = -1;\n\
+         res_info = NULL;\n\
+         skip_force_ext = true;\n\
+      }\n\
+   }";
+            let t2 = txt.replacen(trunc_needle, trunc_repl, 1);
+            assert!(t2 != txt, "venus-sys: vkr_device_memory trunc_needle not found");
+            txt = t2.replacen(
+                "if ((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && !res_info)",
+                "if ((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && !res_info && !skip_force_ext)",
+                1,
+            );
             let needle = "   struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);";
             let repl = "   if (res_info && local_import_info.fd >= 0) {\n\
       VkMemoryFdPropertiesKHR fd_props = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };\n\

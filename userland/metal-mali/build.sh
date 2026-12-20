@@ -176,6 +176,15 @@ new_rm_bo = """   if (!var)
 assert old_rm_bo in zct, "zink_compiler.c remove_bo_access_instr assert(var) not found"
 zct = zct.replace(old_rm_bo, new_rm_bo, 1)
 
+old_bound_bo = """   unsigned offset_bytes = nir_src_as_const_value(offset_src)->u32;
+   const struct glsl_type *strct_type = glsl_get_array_element(var->type);"""
+new_bound_bo = """   unsigned offset_bytes = nir_src_as_const_value(offset_src)->u32;
+   if (!var)
+      return false;
+   const struct glsl_type *strct_type = glsl_get_array_element(var->type);"""
+assert old_bound_bo in zct, "zink_compiler.c bound_bo_access_instr var->type not found"
+zct = zct.replace(old_bound_bo, new_bound_bo, 1)
+
 zc.write_text(zct)
 
 # OneiOS Mali diagnostics: zink_resource.c failures log via mesa_loge to
