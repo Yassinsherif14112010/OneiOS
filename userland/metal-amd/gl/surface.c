@@ -191,7 +191,7 @@ static unsigned nsurfs, rounds, nwritten;
 static struct ngl_surf_stats stats;
 
 #define SURF_KEEP_ROUNDS 600    /* an unreferenced surface not bound for this many flushes is let go */
-#define SURF_MAX 128
+#define SURF_MAX 512
 
 void
 ngl_surf_stats(struct ngl_surf_stats *out)
@@ -335,10 +335,10 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
 	e->h = h;
 	e->texel = util_format_get_blocksize(pf);
 	e->format = pf;
+	e->used = rounds;
 	e->next = surfs;
 	surfs = e;
 	nsurfs++;
-	surf_evict();
 	return e;
 }
 
