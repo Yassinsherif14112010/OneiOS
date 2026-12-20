@@ -338,29 +338,33 @@ impl Gpu3d for VenusRenderer {
                     // backboardd; phone, 2026-12-19): one list fd over all entries, whatever the
                     // adaptive chunk cap, and a refusal fails the blob cleanly here instead of
                     // importing a prefix of it.
-                    let chunk = match gpu3d::udmabuf_one(self.ram_fd, self.ram_phys, self.ram_size, entries) {
-                        Ok(c) => c,
-                        Err(e) => {
-                            loge!(
-                                "xnuhost: gpu: venus: create_blob single udmabuf refused errno={} ctx={ctx} res={res} size={size}",
-                                e.0
-                            );
-                            return Err(e);
-                        }
+                    let mut chunks = match gpu3d::udmabuf_one(self.ram_fd, self.ram_phys, self.ram_size, entries) {
+                        Ok(c) => vec![c],
+                        Err(_) => match gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries) {
+                            Ok(cs) => cs,
+                            Err(e) => {
+                                loge!(
+                                    "xnuhost: gpu: venus: create_blob udmabuf refused errno={} ctx={ctx} res={res} size={size}",
+                                    e.0
+                                );
+                                return Err(e);
+                            }
+                        },
                     };
+                    let first = &chunks[0];
                     // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
-                    let dup_fd = unsafe { libc::dup(chunk.fd.as_raw_fd()) };
+                    let dup_fd = unsafe { libc::dup(first.fd.as_raw_fd()) };
                     if dup_fd < 0 {
                         loge!("xnuhost: gpu: venus: create_blob chunk_dup errno={}", xh_core::sys::errno());
                         return Err(Errno(libc::EIO));
                     }
                     let ok = if blob_id == 0 {
-                        let res_ok = venus_sys::import_shm(ctx, res, dup_fd, chunk.size);
+                        let res_ok = venus_sys::import_shm(ctx, res, dup_fd, first.size);
                         // SAFETY: `vkr_context_import_resource_from_shm` does not close `dup_fd`.
                         unsafe { libc::close(dup_fd) };
                         res_ok
                     } else {
-                        let res_ok = venus_sys::import_dmabuf(ctx, res, dup_fd, chunk.size);
+                        let res_ok = venus_sys::import_dmabuf(ctx, res, dup_fd, first.size);
                         if !res_ok {
                             // SAFETY: closing dup_fd after failed import.
                             unsafe { libc::close(dup_fd) };
@@ -371,11 +375,12 @@ impl Gpu3d for VenusRenderer {
                         loge!(
                             "xnuhost: gpu: venus: create_blob import errno={} ctx={ctx} res={res} size={}",
                             xh_core::sys::errno(),
-                            chunk.size
+                            first.size
                         );
                         return Err(Errno(libc::EIO));
                     }
-                    BlobKind::Guest { _chunks: vec![chunk] }
+                    let _ = &mut chunks;
+                    BlobKind::Guest { _chunks: chunks }
                 } else {
                     BlobKind::Guest { _chunks: gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries)? }
                 }
