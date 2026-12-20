@@ -187,7 +187,7 @@ pub fn venus_open(
 // (/sys/module/udmabuf/parameters) but never more than 64 MiB and 1024, so every host splits a blob the way the phone
 // does.
 const MAX_BYTES: u64 = 64 << 20; // the kernel's defaults; a host that allows more is not given more
-const MAX_RUNS: u32 = 1024;
+const MAX_RUNS: u32 = 16384;
 static LIMIT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LIMIT_RUNS: AtomicU32 = AtomicU32::new(0);
 /// Persistent `/dev/udmabuf` device fd reused across blobs instead of open()+close() per blob.
