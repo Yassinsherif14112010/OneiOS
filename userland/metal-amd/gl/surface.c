@@ -325,7 +325,8 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h, size_t pit
 	if (e == NULL) {
 		return NULL;
 	}
-	if (want_in_place && screen->resource_from_handle != NULL) {
+	if (want_in_place && screen->resource_from_handle != NULL &&
+	    (ngl_soft() || ((pitch % 64) == 0 && ((uintptr_t)IOSurfaceGetBaseAddress(s) & 4095u) == 0))) {
 		struct pipe_resource itempl = templ;
 		itempl.bind |= PIPE_BIND_SHARED;
 		struct winsys_handle wh = {

@@ -304,7 +304,7 @@ void
 ngl_ctx_finish(struct ngl_ctx *c)
 {
 	if (c != NULL) {
-		st_context_flush(c->st, ST_FLUSH_END_OF_FRAME | ST_FLUSH_WAIT, NULL, NULL, NULL);
+		st_context_flush(c->st, ST_FLUSH_END_OF_FRAME, NULL, NULL, NULL);
 	}
 }
 

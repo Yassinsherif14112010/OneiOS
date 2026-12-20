@@ -296,13 +296,16 @@ darwin_venus_bo_create_from_dma_buf(struct vn_renderer *renderer,
 
    void *base = IOSurfaceGetBaseAddress(surf);
    size_t alloc_size = IOSurfaceGetAllocSize(surf);
-   if (!base || !alloc_size || ((uintptr_t)base & 4095u) != 0) {
+   if (!base || !alloc_size) {
       dv_log("vn bo_import_iosurface bad base=%p size=%zu id=%d", base, alloc_size, fd);
       CFRelease(surf);
       return VK_ERROR_INVALID_EXTERNAL_HANDLE;
    }
 
-   size_t aligned = align64(alloc_size, 4096);
+   uintptr_t addr = (uintptr_t)base;
+   uintptr_t page_start = addr & ~(uintptr_t)4095;
+   uintptr_t page_off = addr - page_start;
+   size_t aligned = align64(page_off + alloc_size, 4096);
    if (size > aligned) {
       dv_log("vn bo_import_iosurface req_size=%llu > alloc=%zu id=%d",
              (unsigned long long)size, aligned, fd);
@@ -317,7 +320,7 @@ darwin_venus_bo_create_from_dma_buf(struct vn_renderer *renderer,
    }
 
    struct droidvm_virtgpu_create_blob_user req = {
-      .address = (uint64_t)(uintptr_t)base,
+      .address = (uint64_t)page_start,
       .size = aligned,
       .blob_id = 1,
       .blob_flags = DROIDVM_VIRTGPU_BLOB_FLAG_MAPPABLE,
