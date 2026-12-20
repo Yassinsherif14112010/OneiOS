@@ -181,6 +181,7 @@ struct ngl_surf {
 	bool seeded;                    /* seed is valid (false: never uploaded or written back) */
 	bool written;                   /* drawn into since the last write back */
 	bool invert;                    /* memory row 0 is GL's top row (CA's invertedRender): rows turned over both ways */
+	bool in_place;                  /* true: zero-copy imported IOSurface (no CPU upload/write-back) */
 	unsigned refs;                  /* texture and renderbuffer names (struct ngl_state) that show it */
 	unsigned used;                  /* the write-back round of its last bind */
 };
@@ -292,13 +293,14 @@ surf_write_back(struct ngl_surf *e)
 	return ok;
 }
 
-/* the copy of surface s, made when there is none (surf_lock held) */
+/* the resource for surface s, made when there is none (surf_lock held) */
 static struct ngl_surf *
-surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
+surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h, size_t pitch, bool want_in_place)
 {
 	uint32_t id = IOSurfaceGetID(s);
 	for (struct ngl_surf *e = surfs; e != NULL; e = e->next) {
-		if (e->id == id && e->surface == s && e->format == pf && e->w == w && e->h == h) {
+		if (e->id == id && e->surface == s && e->format == pf && e->w == w && e->h == h &&
+		    (want_in_place || !e->in_place)) {
 			return e;
 		}
 	}
@@ -320,7 +322,25 @@ surf_get(IOSurfaceRef s, enum pipe_format pf, uint32_t w, uint32_t h)
 		templ.bind = PIPE_BIND_SAMPLER_VIEW;
 	}
 	struct ngl_surf *e = calloc(1, sizeof(*e));
-	if (e == NULL || (e->res = screen->resource_create(screen, &templ)) == NULL) {
+	if (e == NULL) {
+		return NULL;
+	}
+	if (want_in_place && screen->resource_from_handle != NULL) {
+		struct pipe_resource itempl = templ;
+		itempl.bind |= PIPE_BIND_SHARED;
+		struct winsys_handle wh = {
+			.type = ngl_soft() ? WINSYS_HANDLE_TYPE_SHARED : WINSYS_HANDLE_TYPE_FD,
+			.handle = id,
+			.stride = (unsigned)pitch,
+			.format = pf,
+			.modifier = DRM_FORMAT_MOD_LINEAR,
+		};
+		e->res = screen->resource_from_handle(screen, &itempl, &wh, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE);
+		if (e->res != NULL) {
+			e->in_place = true;
+		}
+	}
+	if (e->res == NULL && (e->res = screen->resource_create(screen, &templ)) == NULL) {
 		static unsigned logged;
 		if (logged++ < 16) {
 			ngl_logc('E', "SURF", "create %ux%u (%s): resource_create returned NULL (nsurfs=%u)",
@@ -381,7 +401,7 @@ ngl_surf_refresh(struct ngl_state *st, int unit, int *active)
 	(void)active;
 	GLuint tex = st->unit_held[unit];
 	struct ngl_surf *e = tex < NGL_NAMES ? st->tex_surf[tex] : NULL;
-	if (e == NULL || e->written || (e->seeded && IOSurfaceGetSeed(e->surface) == e->seed)) {
+	if (e == NULL || e->in_place || e->written || (e->seeded && IOSurfaceGetSeed(e->surface) == e->seed)) {
 		return;
 	}
 	pthread_mutex_lock(&surf_lock);
@@ -430,14 +450,27 @@ ngl_surf_write_back(void)
 	if (__atomic_load_n(&nwritten, __ATOMIC_RELAXED) == 0) {
 		return 0;
 	}
+	bool any_in_place = false;
+	pthread_mutex_lock(&surf_lock);
+	for (struct ngl_surf *e = surfs; e != NULL; e = e->next) {
+		if (e->written && e->in_place) {
+			any_in_place = true;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&surf_lock);
 	if (ngl_cur != NULL) {
-		ngl_ctx_flush(ngl_cur->ctx);
+		if (any_in_place) {
+			ngl_ctx_finish(ngl_cur->ctx);
+		} else {
+			ngl_ctx_flush(ngl_cur->ctx);
+		}
 	}
 	pthread_mutex_lock(&surf_lock);
 	rounds++;
 	for (struct ngl_surf *e = surfs; e != NULL; e = e->next) {
 		if (e->written) {
-			if (!surf_write_back(e)) {
+			if (!e->in_place && !surf_write_back(e)) {
 				static unsigned logged;
 				if (logged++ < 8) {
 					ngl_logc('E', "SURF", "IOSurface %u (%ux%u): write back failed", e->id, e->w, e->h);
@@ -539,26 +572,12 @@ ngl_bind_surface(IOSurfaceRef s, GLenum target, GLenum format, GLenum type, uint
 	struct ngl_state *st = ngl_cur ? ngl_cur->st : NULL;
 	struct pipe_resource *res = NULL;
 	struct ngl_surf *copy = NULL;
-	const bool in_place = ngl_in_place() && !invert;
-	if (in_place) {
-		/* softpipe: sw_winsys.c maps the IOSurface itself (WINSYS_HANDLE_TYPE_SHARED, handle = its ID) */
-		struct pipe_resource templ = {
-			.target = PIPE_TEXTURE_2D, .format = pf, .width0 = (uint32_t)w,
-			.height0 = (uint32_t)h, .depth0 = 1, .array_size = 1,
-			.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET | PIPE_BIND_SHARED,
-		};
-		struct winsys_handle wh = {
-			.type = WINSYS_HANDLE_TYPE_SHARED, .handle = IOSurfaceGetID(s),
-			.stride = (unsigned)pitch, .format = pf, .modifier = DRM_FORMAT_MOD_LINEAR,
-		};
-		struct pipe_screen *screen = ngl_screen();
-		res = screen && screen->resource_from_handle ?
-		    screen->resource_from_handle(screen, &templ, &wh, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE) : NULL;
-	} else {
-		pthread_mutex_lock(&surf_lock);
-		copy = surf_get(s, pf, (uint32_t)w, (uint32_t)h);
-		if (copy != NULL) {
-			copy->used = rounds;
+	const bool want_in_place = ngl_in_place() && !invert;
+	pthread_mutex_lock(&surf_lock);
+	copy = surf_get(s, pf, (uint32_t)w, (uint32_t)h, pitch, want_in_place);
+	if (copy != NULL) {
+		copy->used = rounds;
+		if (!copy->in_place) {
 			if (copy->invert != invert) {
 				copy->invert = invert;
 				copy->seeded = false;   /* the other way up: what the resource holds is not the surface any more */
@@ -566,11 +585,12 @@ ngl_bind_surface(IOSurfaceRef s, GLenum target, GLenum format, GLenum type, uint
 			if (!copy->written && (!copy->seeded || IOSurfaceGetSeed(s) != copy->seed)) {
 				surf_upload(copy);
 			}
-			pipe_resource_reference(&res, copy->res);
-			copy->refs++;           /* the name below; dropped when it is bound to something else or deleted */
 		}
-		pthread_mutex_unlock(&surf_lock);
+		pipe_resource_reference(&res, copy->res);
+		copy->refs++;           /* the name below; dropped when it is bound to something else or deleted */
 	}
+	pthread_mutex_unlock(&surf_lock);
+	const bool in_place = copy != NULL && copy->in_place;
 	if (res == NULL) {
 		/* short, so the format name survives the 100-character log line */
 		if (logged++ < 32) ngl_logc('E', "SURF", "%u %s %zux%zu %s failed",

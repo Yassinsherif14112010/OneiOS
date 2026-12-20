@@ -130,7 +130,7 @@ ngl_in_place(void)
 		const char *e = getenv("ONEIOS_GL_SURFACE");
 		copy = e != NULL && strcmp(e, "copy") == 0;
 	}
-	return soft && !copy;
+	return !copy;
 }
 
 const char *
@@ -297,6 +297,14 @@ ngl_ctx_flush(struct ngl_ctx *c)
 {
 	if (c != NULL) {
 		st_context_flush(c->st, 0, NULL, NULL, NULL);
+	}
+}
+
+void
+ngl_ctx_finish(struct ngl_ctx *c)
+{
+	if (c != NULL) {
+		st_context_flush(c->st, ST_FLUSH_END_OF_FRAME | ST_FLUSH_WAIT, NULL, NULL, NULL);
 	}
 }
 

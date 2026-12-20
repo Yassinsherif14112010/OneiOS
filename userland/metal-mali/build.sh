@@ -95,7 +95,7 @@ m = m.replace(
     "if not with_platform_windows\n  libvn_files += files('vn_renderer_vtest.c')\nendif",
     "if host_machine.system() == 'darwin'\n"
     "  libvn_files += files('vn_renderer_darwin.c')\n"
-    "  vn_deps += [dependency('appleframeworks', modules : ['IOKit', 'CoreFoundation']), idep_vtn]\n"
+    "  vn_deps += [dependency('appleframeworks', modules : ['IOKit', 'CoreFoundation', 'IOSurface']), idep_vtn]\n"
     "elif not with_platform_windows\n"
     "  libvn_files += files('vn_renderer_vtest.c')\n"
     "endif",
@@ -223,6 +223,47 @@ zink_oneios_log(const char *fmt, ...)
 """
 assert zrt.count(old_zinc) == 1, "zink_resource.c winsys_handle snippet not found"
 zrt = zrt.replace(old_zinc, new_zinc, 1)
+
+# Zero-copy IOSurface import via WINSYS_HANDLE_TYPE_FD (handle = IOSurfaceID) on Darwin:
+# enable ZINK_USE_DMABUF on __APPLE__ and pass IOSurfaceID without dup()/close().
+old_dmabuf_def = "#if !defined(__APPLE__)\n#define ZINK_USE_DMABUF\n#endif"
+new_dmabuf_def = "#define ZINK_USE_DMABUF"
+assert old_dmabuf_def in zrt, "zink_resource.c ZINK_USE_DMABUF guard not found"
+zrt = zrt.replace(old_dmabuf_def, new_dmabuf_def, 1)
+
+old_close_obj = "#if defined(ZINK_USE_DMABUF) && !defined(_WIN32)\n      close(obj->handle);\n#endif"
+new_close_obj = "#if defined(ZINK_USE_DMABUF) && !defined(_WIN32) && !defined(__APPLE__)\n      close(obj->handle);\n#endif"
+assert old_close_obj in zrt, "zink_resource.c close(obj->handle) not found"
+zrt = zrt.replace(old_close_obj, new_close_obj, 1)
+
+old_dup_imfi = "      imfi.fd = os_dupfd_cloexec(alloc_info->whandle->handle);"
+new_dup_imfi = "#ifdef __APPLE__\n      imfi.fd = (int)alloc_info->whandle->handle;\n#else\n      imfi.fd = os_dupfd_cloexec(alloc_info->whandle->handle);\n#endif"
+assert old_dup_imfi in zrt, "zink_resource.c imfi.fd dup not found"
+zrt = zrt.replace(old_dup_imfi, new_dup_imfi, 1)
+
+old_dup_obj = "      obj->handle = os_dupfd_cloexec(alloc_info->whandle->handle);"
+new_dup_obj = "#ifdef __APPLE__\n      obj->handle = (int)alloc_info->whandle->handle;\n#else\n      obj->handle = os_dupfd_cloexec(alloc_info->whandle->handle);\n#endif"
+assert old_dup_obj in zrt, "zink_resource.c obj->handle dup not found"
+zrt = zrt.replace(old_dup_obj, new_dup_obj, 1)
+
+old_dup_memobj = "   memobj->whandle.handle = os_dupfd_cloexec(whandle->handle);"
+new_dup_memobj = "#ifdef __APPLE__\n   memobj->whandle.handle = whandle->handle;\n#else\n   memobj->whandle.handle = os_dupfd_cloexec(whandle->handle);\n#endif"
+assert old_dup_memobj in zrt, "zink_resource.c memobj dup not found"
+zrt = zrt.replace(old_dup_memobj, new_dup_memobj, 1)
+
+old_close_memobj = "   close(memobj->whandle.handle);"
+new_close_memobj = "#ifndef __APPLE__\n   close(memobj->whandle.handle);\n#endif"
+assert old_close_memobj in zrt, "zink_resource.c memobj close not found"
+zrt = zrt.replace(old_close_memobj, new_close_memobj, 1)
+
+# Patch vn_device_memory.c: on __APPLE__, imported fd is an IOSurfaceID, never close() it.
+vdm = src / "src/virtio/vulkan/vn_device_memory.c"
+vdmt = vdm.read_text()
+old_vdm_close = "   close(fd);\n   mem->base_bo = bo;"
+new_vdm_close = "#ifndef __APPLE__\n   close(fd);\n#endif\n   mem->base_bo = bo;"
+assert old_vdm_close in vdmt, "vn_device_memory.c close(fd) not found"
+vdmt = vdmt.replace(old_vdm_close, new_vdm_close, 1)
+vdm.write_text(vdmt)
 
 old_alloc = """   return obj->bo ? roc_success : roc_fail_and_cleanup_object;"""
 new_alloc = """   if (!obj->bo)

@@ -65,6 +65,7 @@ struct ngl_ctx *ngl_create(int api, struct ngl_ctx *share);    /* GLES 2 or 3 */
 bool ngl_make_current(struct ngl_ctx *c);               /* surfaceless; NULL releases */
 void ngl_destroy(struct ngl_ctx *c);
 void ngl_ctx_flush(struct ngl_ctx *c);                  /* st_context_flush: the work so far to the driver */
+void ngl_ctx_finish(struct ngl_ctx *c);                 /* flush and wait for GPU fence (zero-copy IOSurface) */
 bool ngl_selftest(void);                                /* FBO triangle, read back */
 bool ngl_surface_selftest(IOSurfaceRef s);              /* draw into an IOSurface, read it on the CPU */
 const char *ngl_version(void);

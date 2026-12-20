@@ -19,6 +19,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
+#include <IOSurface/IOSurfaceRef.h>
 #include <mach/mach.h>
 #include <os/log.h>
 #include <stdarg.h>
@@ -41,6 +42,7 @@ struct darwin_venus_bo {
    struct vn_renderer_bo base;
    uint32_t handle;
    uint32_t blob_flags;
+   IOSurfaceRef surf;
 };
 
 struct darwin_venus_shmem {
@@ -282,7 +284,75 @@ darwin_venus_bo_create_from_dma_buf(struct vn_renderer *renderer,
                                     VkMemoryPropertyFlags flags,
                                     struct vn_renderer_bo **out_bo)
 {
-   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   struct darwin_venus *gpu = (struct darwin_venus *)renderer;
+   if (fd <= 0)
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+   IOSurfaceRef surf = IOSurfaceLookup((IOSurfaceID)(uint32_t)fd);
+   if (!surf) {
+      dv_log("vn bo_import_iosurface lookup failed id=%d", fd);
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   }
+
+   void *base = IOSurfaceGetBaseAddress(surf);
+   size_t alloc_size = IOSurfaceGetAllocSize(surf);
+   if (!base || !alloc_size || ((uintptr_t)base & 4095u) != 0) {
+      dv_log("vn bo_import_iosurface bad base=%p size=%zu id=%d", base, alloc_size, fd);
+      CFRelease(surf);
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   }
+
+   size_t aligned = align64(alloc_size, 4096);
+   if (size > aligned) {
+      dv_log("vn bo_import_iosurface req_size=%llu > alloc=%zu id=%d",
+             (unsigned long long)size, aligned, fd);
+      CFRelease(surf);
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   }
+
+   struct darwin_venus_bo *dbo = calloc(1, sizeof(*dbo));
+   if (!dbo) {
+      CFRelease(surf);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
+
+   struct droidvm_virtgpu_create_blob_user req = {
+      .address = (uint64_t)(uintptr_t)base,
+      .size = aligned,
+      .blob_id = 1,
+      .blob_flags = DROIDVM_VIRTGPU_BLOB_FLAG_MAPPABLE,
+      .cmd_size = 0,
+   };
+   struct droidvm_virtgpu_create_blob_reply reply = { 0 };
+   size_t out_sz = sizeof(reply);
+   IOReturn kr = darwin_virtgpu_call(
+      gpu->conn,
+      DROIDVM_VIRTGPU_CREATE_BLOB_USER,
+      &req,
+      sizeof(req),
+      NULL,
+      0,
+      &reply,
+      &out_sz);
+   if (kr != kIOReturnSuccess || out_sz < sizeof(reply)) {
+      dv_log("vn bo_import_iosurface CREATE_BLOB_USER kr=0x%x id=%d base=%p size=%zu",
+             kr, fd, base, aligned);
+      free(dbo);
+      CFRelease(surf);
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   }
+
+   dbo->base = (struct vn_renderer_bo){
+      .refcount = VN_REFCOUNT_INIT(1),
+      .res_id = reply.resource_id,
+      .mmap_size = aligned,
+      .mmap_ptr = base,
+   };
+   dbo->handle = reply.handle;
+   dbo->blob_flags = DROIDVM_VIRTGPU_BLOB_FLAG_MAPPABLE;
+   dbo->surf = surf;
+   *out_bo = &dbo->base;
+   return VK_SUCCESS;
 }
 
 static bool
@@ -295,6 +365,8 @@ darwin_venus_bo_destroy(struct vn_renderer *renderer,
    size_t out_sz = 0;
    darwin_virtgpu_call(
       gpu->conn, DROIDVM_VIRTGPU_GEM_CLOSE, &req, sizeof(req), NULL, 0, NULL, &out_sz);
+   if (dbo->surf)
+      CFRelease(dbo->surf);
    free(dbo);
    return true;
 }
