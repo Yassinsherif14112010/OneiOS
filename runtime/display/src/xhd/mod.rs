@@ -146,6 +146,17 @@ pub fn fit(sw: u32, sh: u32, dw: u32, dh: u32) -> Rect {
     Rect { x: (dw - w) / 2, y: (dh - h) / 2, w, h }
 }
 
+/// [`fit`], or the whole destination when `fill`: the source stretched to dw x dh (ONEIOS_DISPLAY_FILL=1, a panel and
+/// a guest of nearly the same aspect, where the bars of the fit are wanted neither on the panel nor under the finger).
+/// A non-uniform scale of at most a few percent is what it is for; a very different aspect is still stretched, so a
+/// caller that wants bars asks for them.
+pub fn fit_or_fill(sw: u32, sh: u32, dw: u32, dh: u32, fill: bool) -> Rect {
+    if fill && sw != 0 && sh != 0 && dw != 0 && dh != 0 {
+        return Rect { x: 0, y: 0, w: dw, h: dh };
+    }
+    fit(sw, sh, dw, dh)
+}
+
 /// The bytes a pixel of a buffer layout takes (None for one it does not know).
 fn buffer_bpp(buffer: i32) -> Option<usize> {
     match buffer {

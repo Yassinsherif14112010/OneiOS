@@ -62,6 +62,21 @@ fn test_fit() {
 }
 
 #[test]
+fn test_fit_or_fill() {
+    // fill: the whole destination, whatever the aspect (the A07: a 19.5:9 iPhone frame on a 20:9 panel,
+    // 1125x2436 on 720x1600, where the fit leaves 20-pixel bars above and below).
+    let r = fit_or_fill(1125, 2436, 720, 1600, true);
+    assert_eq!((r.x, r.y, r.w, r.h), (0, 0, 720, 1600));
+    assert_eq!(fit(1125, 2436, 720, 1600), Rect::new(0, 20, 720, 1559)); // what it replaces
+                                                                         // off (the default): exactly fit, S24 Ultra and A56 unchanged.
+    assert_eq!(fit_or_fill(1125, 2436, 720, 1600, false), fit(1125, 2436, 720, 1600));
+    assert_eq!(fit_or_fill(1320, 2868, 1440, 3120, false), fit(1320, 2868, 1440, 3120));
+    // no destination or no source: empty either way, never a zero-sized rect to post
+    assert_eq!(fit_or_fill(0, 2436, 720, 1600, true), Rect::EMPTY);
+    assert_eq!(fit_or_fill(1125, 2436, 0, 1600, true), Rect::EMPTY);
+}
+
+#[test]
 fn test_rects() {
     let mut r = Rect::new(10, 20, 30, 40);
     assert!(r.clip(100, 100) && r == Rect::new(10, 20, 30, 40));

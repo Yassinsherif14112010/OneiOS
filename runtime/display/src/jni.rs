@@ -310,7 +310,13 @@ pub extern "C" fn Java_OneiOSDisplay_nFit(
     dw: Jint,
     dh: Jint,
 ) -> JintArray {
-    let f = xhd::fit(sw as u32, sh as u32, dw as u32, dh as u32);
+    let f = xhd::fit_or_fill(
+        sw as u32,
+        sh as u32,
+        dw as u32,
+        dh as u32,
+        std::env::var_os("ONEIOS_DISPLAY_FILL").is_some_and(|v| v != "0"),
+    );
     int_array(env, &[f.x as Jint, f.y as Jint, f.w as Jint, f.h as Jint])
 }
 
