@@ -340,16 +340,17 @@ impl Gpu3d for VenusRenderer {
                     // importing a prefix of it.
                     let mut chunks = match gpu3d::udmabuf_one(self.ram_fd, self.ram_phys, self.ram_size, entries) {
                         Ok(c) => vec![c],
-                        Err(_) => match gpu3d::udmabufs(self.ram_fd, self.ram_phys, self.ram_size, entries) {
-                            Ok(cs) => cs,
-                            Err(e) => {
-                                loge!(
-                                    "xnuhost: gpu: venus: create_blob udmabuf refused errno={} ctx={ctx} res={res} size={size}",
-                                    e.0
-                                );
-                                return Err(e);
-                            }
-                        },
+                        Err(e) => {
+                            // No prefix import: a multi-chunk fallback imported only the
+                            // first chunk as the blob's dma-buf and vkr then failed to
+                            // allocate the whole blob (`alloc FAIL`, CS error, backboardd
+                            // aborted; phone, 2026-12-19). The guest sees the error.
+                            loge!(
+                                "xnuhost: gpu: venus: create_blob udmabuf refused errno={} ctx={ctx} res={res} size={size}",
+                                e.0
+                            );
+                            return Err(e);
+                        }
                     };
                     let first = &chunks[0];
                     // SAFETY: dup'ing udmabuf fd (`import_dmabuf` takes ownership; `import_shm` only mmaps it).
@@ -394,8 +395,10 @@ impl Gpu3d for VenusRenderer {
     fn map_blob(&self, res: u32) -> Result<(u64, u32), Errno> {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match st.blobs.get(&res) {
+            // The pool offset, not its address in the host's RAM: the device puts it in MAP_BLOB's
+            // reply (u32) and the guest maps pool base + offset from its own device tree.
             Some(VenusBlob { kind: BlobKind::HostShmem { pool_offset, .. }, .. }) => {
-                Ok((self.pool_pa + *pool_offset, MAP_CACHE_CACHED))
+                Ok((*pool_offset, MAP_CACHE_CACHED))
             }
             Some(_) => Err(Errno(libc::EINVAL)),
             None => Err(Errno(libc::ENOENT)),
@@ -477,7 +480,8 @@ mod tests {
         assert!(r.ctx_create(1, 99, b"bad").is_err());
         assert!(r.ctx_create(1, CAPSET_VENUS, b"a07-venus").is_ok());
         assert!(r.create_blob(1, 10, BLOB_HOST3D, 0, 0, 4096, &[]).is_ok());
-        assert_eq!(r.map_blob(10), Ok((0x9000_0000, MAP_CACHE_CACHED)));
+        // The pool offset (the device's MAP_BLOB reply is u32 pool-relative), not the pool's host address.
+        assert_eq!(r.map_blob(10), Ok((0, MAP_CACHE_CACHED)));
         assert!(r.attach(1, 10, true).is_ok());
         assert!(r.submit(1, &[0u8; 8]).is_ok());
         assert!(r.submit_fence(1, 0, 42).is_ok());
