@@ -161,6 +161,9 @@ void ngl_h_UseProgram(void *, GLuint);
 void ngl_h_UniformMatrix4fv(void *, GLint, GLsizei, GLboolean, const GLfloat *);
 const GLubyte *ngl_h_GetString(void *, GLenum);
 void ngl_h_TexImage2D(void *, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *);
+void ngl_h_TexStorage2D(void *, GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+void ngl_h_CopyTexImage2D(void *, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint);
+void ngl_h_CompressedTexImage2D(void *, GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const GLvoid *);
 void ngl_h_BindTexture(void *, GLenum, GLuint);
 void ngl_h_DeleteTextures(void *, GLsizei, const GLuint *);
 void ngl_h_DeleteRenderbuffers(void *, GLsizei, const GLuint *);
@@ -216,6 +219,7 @@ void ngl_surf_refresh(struct ngl_state *st, int unit, int *active);   /* before 
 void ngl_surf_note_write(struct ngl_state *st);         /* a draw or clear into the bound framebuffer */
 unsigned ngl_surf_write_back(void);                     /* every copied surface drawn into: back into it */
 void ngl_set_swizzle(struct ngl_state *st, GLenum target, bool argb);
+bool ngl_surf_size(struct ngl_state *st, GLuint tex, GLint *w, GLint *h);
 struct ngl_surf_stats { unsigned surfaces, uploads, write_backs; uint64_t upload_bytes, write_back_bytes; };
 void ngl_surf_stats(struct ngl_surf_stats *out);
 

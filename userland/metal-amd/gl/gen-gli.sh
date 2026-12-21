@@ -83,6 +83,8 @@ END {
   HAND["glLinkProgram"] = "ngl_h_LinkProgram"; HAND["glUseProgram"] = "ngl_h_UseProgram"
   HAND["glUniformMatrix4fv"] = "ngl_h_UniformMatrix4fv"; HAND["glGetString"] = "ngl_h_GetString"
   HAND["glTexImage2D"] = "ngl_h_TexImage2D"; HAND["glBindTexture"] = "ngl_h_BindTexture"
+  HAND["glTexStorage2D"] = "ngl_h_TexStorage2D"; HAND["glCopyTexImage2D"] = "ngl_h_CopyTexImage2D"
+  HAND["glCompressedTexImage2D"] = "ngl_h_CompressedTexImage2D"
   HAND["glDeleteTextures"] = "ngl_h_DeleteTextures"; HAND["glDeleteRenderbuffers"] = "ngl_h_DeleteRenderbuffers"
   HAND["glFramebufferTexture2D"] = "ngl_h_FramebufferTexture2D"; HAND["glClear"] = "ngl_h_Clear"
   HAND["glDrawArrays"] = "ngl_h_DrawArrays"; HAND["glDrawElements"] = "ngl_h_DrawElements"

@@ -267,6 +267,47 @@ ngl_h_TexImage2D(void *rctx, GLenum target, GLint level, GLint internalformat, G
 }
 
 void
+ngl_h_TexStorage2D(void *rctx, GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
+{
+	NGL_CUR(rctx);
+	struct ngl_state *st = st_of(rctx);
+	target = NGL_TGT(target);
+	ngl_surf_forget_texture(st, st->unit_held[ngl_active_unit()]);
+	ngl_set_swizzle(st, target, false);
+	glTexStorage2D(target, levels, internalformat, width, height);
+	NGL_POST(1031);
+	ngl_tex_size(target, 0, width, height);
+}
+
+void
+ngl_h_CopyTexImage2D(void *rctx, GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
+    GLsizei width, GLsizei height, GLint border)
+{
+	NGL_CUR(rctx);
+	struct ngl_state *st = st_of(rctx);
+	target = NGL_TGT(target);
+	ngl_surf_forget_texture(st, st->unit_held[ngl_active_unit()]);
+	ngl_set_swizzle(st, target, false);
+	glCopyTexImage2D(target, level, internalformat, x, y, width, height, border);
+	NGL_POST(54);
+	ngl_tex_size(target, level, width, height);
+}
+
+void
+ngl_h_CompressedTexImage2D(void *rctx, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height,
+    GLint border, GLsizei imageSize, const GLvoid *data)
+{
+	NGL_CUR(rctx);
+	struct ngl_state *st = st_of(rctx);
+	target = NGL_TGT(target);
+	ngl_surf_forget_texture(st, st->unit_held[ngl_active_unit()]);
+	ngl_set_swizzle(st, target, false);
+	glCompressedTexImage2D(target, level, internalformat, width, height, border, imageSize, data);
+	NGL_POST(380);
+	ngl_tex_size(target, level, width, height);
+}
+
+void
 ngl_h_BindTexture(void *rctx, GLenum target, GLuint texture)
 {
 	NGL_CUR(rctx);
@@ -413,12 +454,25 @@ tex_size_of(struct ngl_state *st, GLuint tex, int unit, GLint *w, GLint *h)
 		*h = st->tex_h[tex];
 	}
 	if (*w <= 0 || *h <= 0) {
+		if (ngl_surf_size(st, tex, w, h) && tex < NGL_NAMES) {
+			st->tex_w[tex] = (uint16_t)*w;
+			st->tex_h[tex] = (uint16_t)*h;
+			return;
+		}
 		GLint active = GL_TEXTURE0;
 		glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
 		glActiveTexture(GL_TEXTURE0 + unit);
 		glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, w);
 		glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, h);
+		/* ES 3.0 rejects glGetTexLevelParameteriv with GL_INVALID_OPERATION: never leave it pending */
+		for (int i = 0; i < 4 && glGetError() != GL_NO_ERROR; i++) {}
 		glActiveTexture(active);
+		if ((*w <= 0 || *h <= 0) && (GLint)tex == fb_texture()) {
+			GLint vp[4] = {0};
+			glGetIntegerv(GL_VIEWPORT, vp);
+			*w = vp[2];
+			*h = vp[3];
+		}
 	}
 }
 

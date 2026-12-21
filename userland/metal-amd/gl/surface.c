@@ -607,6 +607,7 @@ ngl_bind_surface(IOSurfaceRef s, GLenum target, GLenum format, GLenum type, uint
 		if (st != NULL && rb > 0) {
 			ngl_surf_forget_renderbuffer(st, (GLuint)rb);
 		}
+		for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; i++) {}
 		_mesa_EGLImageTargetRenderbufferStorageOES(target, (GLeglImageOES)&img);
 		ok = glGetError() == GL_NO_ERROR;
 		if (copy != NULL) {
@@ -622,6 +623,7 @@ ngl_bind_surface(IOSurfaceRef s, GLenum target, GLenum format, GLenum type, uint
 		GLuint tex = 0;
 		glGetIntegerv(GL_TEXTURE_BINDING_2D, (GLint *)&tex);
 		if (st) { ngl_surf_forget_texture(st, tex); ngl_set_swizzle(st, target, argb); }
+		for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; i++) {}
 		_mesa_EGLImageTargetTexture2DOES(target, (GLeglImageOES)&img);
 		ok = glGetError() == GL_NO_ERROR;
 		if (ok) {
@@ -659,4 +661,15 @@ ngl_set_swizzle(struct ngl_state *st, GLenum target, bool argb)
 		glTexParameteri(target, GL_TEXTURE_SWIZZLE_B, argb ? GL_GREEN : GL_BLUE);
 		glTexParameteri(target, GL_TEXTURE_SWIZZLE_A, argb ? GL_RED : GL_ALPHA);
 	}
+}
+
+bool
+ngl_surf_size(struct ngl_state *st, GLuint tex, GLint *w, GLint *h)
+{
+	if (st == NULL || tex == 0 || tex >= NGL_NAMES || st->tex_surf[tex] == NULL) {
+		return false;
+	}
+	*w = (GLint)st->tex_surf[tex]->w;
+	*h = (GLint)st->tex_surf[tex]->h;
+	return *w > 0 && *h > 0;
 }
