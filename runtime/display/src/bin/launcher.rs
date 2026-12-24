@@ -32,6 +32,18 @@ fn main() -> ExitCode {
     }
     let process = std::env::var_os("ONEIOS_APP_PROCESS").unwrap_or_else(|| "/system/bin/app_process".into());
     std::env::set_var("CLASSPATH", &dex);
+    // The A07's panel (720x1600) and the guest's iPhone frame (1125x2436) differ by ~2.5% in aspect:
+    // stretch to fill instead of letterboxing bars the finger would hit (ONEIOS_DISPLAY_FILL).
+    if std::env::var_os("ONEIOS_DISPLAY_FILL").is_none() {
+        let model = std::process::Command::new("/system/bin/getprop")
+            .arg("ro.product.model")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        if model == "SM-A075F" {
+            std::env::set_var("ONEIOS_DISPLAY_FILL", "1");
+        }
+    }
     let mut args: Vec<CString> =
         ["app_process", "/system/bin", "OneiOSDisplay", "--lib", lib.as_str()].into_iter().map(cstring).collect();
     args.extend(std::env::args_os().skip(1).map(|a| cstring(a.into_vec())));
