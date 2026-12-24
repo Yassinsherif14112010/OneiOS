@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -587,35 +588,97 @@ darwin_venus_submit(struct vn_renderer *renderer,
    return VK_SUCCESS;
 }
 
+static uint64_t
+darwin_now_ns(void)
+{
+   struct timespec now;
+   clock_gettime(CLOCK_REALTIME, &now);
+   return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+}
+
 static VkResult
 darwin_venus_wait(struct vn_renderer *renderer,
                   const struct vn_renderer_wait *wait)
 {
    struct darwin_venus *gpu = (struct darwin_venus *)renderer;
+   const bool infinite = wait->timeout == UINT64_MAX;
+   const uint64_t deadline = infinite ? UINT64_MAX : darwin_now_ns() + wait->timeout;
+
    for (uint32_t i = 0; i < wait->sync_count; i++) {
       struct darwin_venus_sync *dsync =
          (struct darwin_venus_sync *)wait->syncs[i];
-      uint64_t target = wait->sync_values[i];
+      const uint64_t target = wait->sync_values[i];
 
-      pthread_mutex_lock(&dsync->lock);
-      if (dsync->value >= target) {
+      /* Re-check after every wake: another thread's submit (sync_write) or a newer
+       * pending fence's completion may satisfy this wait between iterations. */
+      for (;;) {
+         pthread_mutex_lock(&dsync->lock);
+         if (dsync->value >= target) {
+            pthread_mutex_unlock(&dsync->lock);
+            if (wait->wait_any)
+               return VK_SUCCESS;
+            break; /* next sync */
+         }
+         const bool has_fence = dsync->has_pending_fence;
+         const uint32_t ring = dsync->pending_ring;
+         const uint64_t fence = dsync->pending_fence;
+         const uint64_t fence_val = dsync->pending_value;
+         if (!has_fence) {
+            /* Nothing in flight will raise the value except a future submit: wait on
+             * the cond (until the deadline) instead of claiming success. */
+            VkResult out = VK_SUCCESS;
+            if (infinite) {
+               pthread_cond_wait(&dsync->cond, &dsync->lock);
+            } else {
+               const uint64_t now = darwin_now_ns();
+               if (now >= deadline) {
+                  out = VK_TIMEOUT;
+               } else {
+                  struct timespec abstime = {
+                     .tv_sec = (time_t)(deadline / 1000000000ull),
+                     .tv_nsec = (long)(deadline % 1000000000ull),
+                  };
+                  const int rc = pthread_cond_timedwait(&dsync->cond, &dsync->lock, &abstime);
+                  if (rc == ETIMEDOUT)
+                     out = VK_TIMEOUT;
+                  else if (rc != 0)
+                     out = VK_ERROR_DEVICE_LOST;
+               }
+            }
+            pthread_mutex_unlock(&dsync->lock);
+            if (out == VK_TIMEOUT) {
+               if (!wait->wait_any)
+                  return VK_TIMEOUT;
+               /* Another sync may have been satisfied meanwhile. */
+               for (uint32_t j = 0; j < wait->sync_count; j++) {
+                  struct darwin_venus_sync *other =
+                     (struct darwin_venus_sync *)wait->syncs[j];
+                  pthread_mutex_lock(&other->lock);
+                  const bool done = other->value >= wait->sync_values[j];
+                  pthread_mutex_unlock(&other->lock);
+                  if (done)
+                     return VK_SUCCESS;
+               }
+               return VK_TIMEOUT;
+            }
+            if (out != VK_SUCCESS)
+               return out;
+            continue;
+         }
          pthread_mutex_unlock(&dsync->lock);
-         if (wait->wait_any)
-            return VK_SUCCESS;
-         continue;
-      }
-      bool has_fence = dsync->has_pending_fence;
-      uint32_t ring = dsync->pending_ring;
-      uint64_t fence = dsync->pending_fence;
-      uint64_t fence_val = dsync->pending_value;
-      pthread_mutex_unlock(&dsync->lock);
 
-      if (has_fence) {
+         uint64_t timeout_ns = UINT64_MAX;
+         if (!infinite) {
+            const uint64_t now = darwin_now_ns();
+            if (now >= deadline)
+               return VK_TIMEOUT;
+            timeout_ns = deadline - now;
+         }
          struct droidvm_virtgpu_wait_fence wreq = {
             .ring_idx = ring,
             .pad = 0,
             .fence = fence,
-            .timeout_ns = wait->timeout,
+            .timeout_ns = timeout_ns,
          };
          size_t out_sz = 0;
          IOReturn kr = darwin_virtgpu_call(
@@ -628,10 +691,11 @@ darwin_venus_wait(struct vn_renderer *renderer,
          pthread_mutex_lock(&dsync->lock);
          if (fence_val > dsync->value)
             dsync->value = fence_val;
-         dsync->has_pending_fence = false;
+         /* Clear the pending fence only if it is still this one: a submit during the
+          * ioctl may have queued a newer fence that must not be lost. */
+         if (dsync->has_pending_fence && dsync->pending_fence == fence)
+            dsync->has_pending_fence = false;
          pthread_mutex_unlock(&dsync->lock);
-         if (wait->wait_any)
-            return VK_SUCCESS;
       }
    }
    return VK_SUCCESS;
