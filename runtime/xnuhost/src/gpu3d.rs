@@ -405,6 +405,14 @@ pub fn udmabuf(ram_fd: RawFd, ram_phys: u64, ram_size: u64, entries: &[Entry]) -
 /// chunk and vkr's allocation of the whole blob then failed). E2BIG when the entries need more runs than
 /// one list holds; the kernel's own errno (ENOMEM under fragmentation) otherwise.
 pub fn udmabuf_one(ram_fd: RawFd, ram_phys: u64, ram_size: u64, entries: &[Entry]) -> Result<Chunk, Errno> {
+    // The kernel's own size limit (not the adaptively shrunk chunk cap): fail E2BIG here
+    // instead of asking the kernel to refuse a list over its limit.
+    let mb = parameter("size_limit_mb");
+    let cap = if mb > 0 { (mb as u64) << 20 } else { MAX_BYTES };
+    let total: u64 = entries.iter().map(|e| e.length as u64).sum();
+    if total > cap {
+        return Err(Errno(libc::E2BIG));
+    }
     let mut chunks = udmabufs_at(ram_fd, ram_phys, ram_size, entries, u64::MAX, MAX_RUNS)?;
     if chunks.len() != 1 {
         return Err(Errno(libc::E2BIG));

@@ -424,7 +424,10 @@ impl Gpu3d for VenusRenderer {
     fn unref(&self, res: u32) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(blob) = st.blobs.remove(&res) {
-            if self.vkr_active {
+            // Only an imported guest blob has a vkr resource, and only while its context
+            // is alive: teardown destroys contexts before unreffing their blobs, and
+            // vkr_destroy_context has already freed them by then.
+            if self.vkr_active && matches!(blob.kind, BlobKind::Guest { .. }) && st.contexts.contains_key(&blob.ctx) {
                 venus_sys::destroy_resource(blob.ctx, res);
             }
         }
@@ -441,6 +444,15 @@ impl Gpu3d for VenusRenderer {
     }
 
     fn shutdown(&self) {
+        // Nothing to quiesce (no power holds on Venus). renderer_fini runs from Drop:
+        // virtio_gpu::shutdown calls teardown (ctx_destroy/unref) after this, and its
+        // worker threads may still be inside submit/create_blob; finalizing here would
+        // free the vkr renderer under them (use-after-free on every clean stop).
+    }
+}
+
+impl Drop for VenusRenderer {
+    fn drop(&mut self) {
         if self.vkr_active {
             venus_sys::renderer_fini();
         }
