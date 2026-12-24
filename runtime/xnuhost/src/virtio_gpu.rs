@@ -1924,18 +1924,22 @@ impl Gpu {
             bytes
         };
         resp.clear();
-        resp.resize(resp_max.max(4096), 0);
+        // The guest chooses resp_max from its descriptor lengths: cap the host allocation at the
+        // largest reply any command produces (capsets are a few hundred bytes) instead of trusting
+        // the guest's writable total with a Vec resize, which aborts xnuhost if it cannot allocate.
+        let resp_cap = resp_max.min(64 * 1024).max(4096);
+        resp.resize(resp_cap, 0);
         let input = Hdr::decode(req_bytes);
         let mut resp_size = HDR;
         let status = if let Some(chunks) = prepared_chunks {
             c.blob_note();
             self.create_blob(c, &input, &req_bytes[HDR..], Some(chunks))
         } else {
-            self.command(c, req_bytes, &mut resp[..resp_max], &mut resp_size)
+            self.command(c, req_bytes, &mut resp[..resp_cap], &mut resp_size)
         };
         let out = self.answer(&input, status);
         out.encode(&mut resp);
-        let resp_size = resp_size.min(resp_max);
+        let resp_size = resp_size.min(resp_cap).min(resp_max);
         virtio::write_chain(iov, 0, &resp[..resp_size]);
         c.req = req;
         c.resp = resp;
